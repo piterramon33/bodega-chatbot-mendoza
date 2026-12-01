@@ -1,0 +1,152 @@
+"""SQLite storage: conversations, messages, pending booking requests and handoffs.
+
+User IDs are never stored: every row carries an HMAC-SHA256 of "channel:user_id"
+keyed with USER_ID_SECRET. A plain SHA-256 of a Telegram ID or phone number could be
+reversed by hashing every possible ID; with a secret key it cannot.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS conversations (
+    user_hash   TEXT PRIMARY KEY,
+    channel     TEXT NOT NULL,
+    state_json  TEXT NOT NULL DEFAULT '{}',
+    unresolved  INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_hash   TEXT NOT NULL,
+    channel     TEXT NOT NULL,
+    role        TEXT NOT NULL CHECK (role IN ('user', 'bot')),
+    text        TEXT NOT NULL,
+    intent      TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS booking_requests (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_hash   TEXT NOT NULL,
+    channel     TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    visit_date  TEXT NOT NULL,          -- YYYY-MM-DD
+    people      INTEGER NOT NULL,
+    phone       TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pendiente',
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS handoffs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_hash     TEXT NOT NULL,
+    channel       TEXT NOT NULL,
+    reason        TEXT NOT NULL,        -- pedido | sin_resolver | grupo_grande
+    last_message  TEXT,
+    status        TEXT NOT NULL DEFAULT 'abierta',
+    created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_hash, id);
+"""
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def hash_user(secret: str, channel: str, user_id: str | int) -> str:
+    return hmac.new(secret.encode(), f"{channel}:{user_id}".encode(), hashlib.sha256).hexdigest()
+
+
+@dataclass
+class Conversation:
+    user_hash: str
+    channel: str
+    state: dict = field(default_factory=dict)
+    unresolved: int = 0
+
+
+class Store:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._conn() as c:
+            c.executescript(SCHEMA)
+
+    @contextmanager
+    def _conn(self):
+        # one short-lived connection per operation: safe across FastAPI worker threads
+        conn = sqlite3.connect(self.path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+
+    # --- conversations --------------------------------------------------
+    def get_conversation(self, user_hash: str, channel: str) -> Conversation:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM conversations WHERE user_hash = ?", (user_hash,)).fetchone()
+        if row is None:
+            return Conversation(user_hash, channel)
+        return Conversation(user_hash, row["channel"], json.loads(row["state_json"]), row["unresolved"])
+
+    def save_conversation(self, conv: Conversation) -> None:
+        ts = now_iso()
+        with self._conn() as c:
+            c.execute(
+                """INSERT INTO conversations (user_hash, channel, state_json, unresolved, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(user_hash) DO UPDATE SET
+                     state_json = excluded.state_json,
+                     unresolved = excluded.unresolved,
+                     updated_at = excluded.updated_at""",
+                (conv.user_hash, conv.channel, json.dumps(conv.state, ensure_ascii=False), conv.unresolved, ts, ts),
+            )
+
+    # --- messages -------------------------------------------------------
+    def log(self, user_hash: str, channel: str, role: str, text: str, intent: str | None = None) -> None:
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO messages (user_hash, channel, role, text, intent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (user_hash, channel, role, text, intent, now_iso()),
+            )
+
+    def messages(self, user_hash: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM messages WHERE user_hash = ? ORDER BY id", (user_hash,)).fetchall()
+        return [dict(r) for r in rows]
+
+    # --- booking requests and handoffs -----------------------------------
+    def add_booking(self, user_hash: str, channel: str, name: str, visit_date: str, people: int, phone: str) -> int:
+        with self._conn() as c:
+            cur = c.execute(
+                """INSERT INTO booking_requests (user_hash, channel, name, visit_date, people, phone, status, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 'pendiente', ?)""",
+                (user_hash, channel, name, visit_date, people, phone, now_iso()),
+            )
+            return int(cur.lastrowid)
+
+    def add_handoff(self, user_hash: str, channel: str, reason: str, last_message: str | None) -> int:
+        with self._conn() as c:
+            cur = c.execute(
+                "INSERT INTO handoffs (user_hash, channel, reason, last_message, created_at) VALUES (?, ?, ?, ?, ?)",
+                (user_hash, channel, reason, last_message, now_iso()),
+            )
+            return int(cur.lastrowid)
+
+    def bookings(self) -> list[dict]:
+        with self._conn() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM booking_requests ORDER BY id").fetchall()]
+
+    def handoffs(self) -> list[dict]:
+        with self._conn() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM handoffs ORDER BY id").fetchall()]

@@ -1,0 +1,65 @@
+"""Every fixed message the bot sends, in one place (Rioplatense Spanish, short)."""
+
+WELCOME = (
+    "¡Hola! 👋 Soy el asistente virtual de Bodega Ejemplo Los Andes (una bodega ficticia, de demo). "
+    "Te cuento sobre vinos, horarios, visitas y tarifas, y te tomo una solicitud de reserva. ¿En qué te ayudo?"
+)
+EMPTY = "No me llegó texto 🙂 Escribime tu consulta."
+THANKS = "¡De nada! Si necesitás algo más, acá estoy 🍷"
+
+NOT_FOUND = (
+    "Eso no lo tengo en mi información, y no quiero inventarte nada. "
+    "¿Querés que te pase con una persona del equipo? (sí / no)"
+)
+NOT_FOUND_IN_FLOW = "Eso no lo tengo en mi información."
+DECLINED_HANDOFF = "Dale. Preguntame otra cosa cuando quieras."
+
+HANDOFF_REQUESTED = (
+    "Listo, le paso tu consulta a una persona del equipo 🙌 "
+    "Te van a escribir por acá en el horario de atención."
+)
+HANDOFF_UNRESOLVED = (
+    "Perdón, no te estoy pudiendo ayudar con esto. Le paso tu consulta a una persona del equipo "
+    "para que te responda por acá en el horario de atención."
+)
+HANDOFF_BIG_GROUP = (
+    "Para grupos de más de {max_group} personas la visita la coordina directamente el equipo. "
+    "Ya le pasé tu consulta a una persona, que te va a escribir por acá."
+)
+ADMIN_ALERT = "🔔 Derivación #{id} ({reason}) · canal {channel} · usuario {user}\nÚltimo mensaje: {text}"
+
+SOURCE_LINE = "📄 Fuente: {sources}"
+
+# --- booking flow ---------------------------------------------------------
+BOOKING_START = (
+    "¡Dale! Te tomo una solicitud de reserva (escribí «cancelar» para salir). "
+    "Primero, ¿a nombre de quién?"
+)
+ASK = {
+    "nombre": "¿A nombre de quién hago la solicitud?",
+    "fecha": "¿Para qué fecha? Por ejemplo: 15/03 o 15 de marzo.",
+    "personas": "¿Cuántas personas van a ir?",
+    "telefono": "¿A qué teléfono te puede contactar el equipo para confirmar?",
+    "confirmar": "¿La dejo cargada? (sí / no)",
+}
+GOT_NAME = "Gracias, {name}. "
+INVALID = {
+    "nombre": "No me quedó claro el nombre. Escribime solo nombre y apellido.",
+    "fecha": "No entendí la fecha. Probá con el formato día/mes, por ejemplo 15/03.",
+    "fecha_pasada": "Esa fecha ya pasó.",
+    "fecha_lejana": "Solo tomo solicitudes para los próximos 12 meses.",
+    "fecha_anticipacion": "Las reservas se piden con al menos 48 horas de anticipación.",
+    "fecha_domingo": "Los domingos no hay visitas.",
+    "personas": "Decime la cantidad de personas con un número, por ejemplo 4.",
+    "telefono": "Ese teléfono no parece válido. Escribilo con código de área, por ejemplo 261 555 0101.",
+    "confirmar": "Respondeme «sí» para dejarla cargada o «no» para descartarla.",
+}
+SUMMARY = "Reviso: {name} · {date} · {people} · tel. {phone}."
+BOOKING_DONE = (
+    "¡Listo! Dejé tu solicitud #{id} como *pendiente*. "
+    "Ojo: todavía no es una reserva confirmada. El equipo revisa la disponibilidad y te contacta para confirmarla."
+)
+BOOKING_DISCARDED = "Ok, la descarté. Si querés empezar de nuevo escribí «reservar»."
+BOOKING_CANCELLED = "Listo, cancelé la solicitud. ¿Te ayudo con otra cosa?"
+RESUME = "\n\nSeguimos con tu reserva: {ask}"
+ALREADY_BOOKING = "Ya estamos armando tu solicitud. "

@@ -1,0 +1,190 @@
+"""The conversation engine: one message in, one reply out, whatever the channel.
+
+Routing order for each message:
+  1. greeting / empty text
+  2. explicit request for a person            -> handoff
+  3. active booking flow                      -> next booking step
+  4. answer to "¿te paso con una persona?"    -> handoff or carry on
+  5. booking intent                           -> start booking flow
+  6. thanks
+  7. anything else                            -> RAG over /docs
+     (after MAX_UNRESOLVED answers in a row without an answer -> handoff)
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from typing import Callable
+
+from app.rag.retriever import Rag, RagAnswer
+from app.storage.db import Conversation, Store, hash_user
+
+from . import booking, intents
+from . import prompts as P
+
+Notifier = Callable[[str], None]
+
+
+@dataclass
+class Reply:
+    text: str
+    intent: str
+    handoff: bool = False
+    booking_id: int | None = None
+    sources: tuple[str, ...] = ()
+
+
+class Engine:
+    def __init__(
+        self,
+        settings,
+        rag: Rag,
+        store: Store,
+        today: Callable[[], date] = date.today,
+        notifier: Notifier | None = None,
+    ):
+        self.settings = settings
+        self.rag = rag
+        self.store = store
+        self.today = today
+        self.notifier = notifier
+
+    # --- entry point ----------------------------------------------------
+    def handle(self, channel: str, user_id: str | int, text: str) -> Reply:
+        user_hash = hash_user(self.settings.user_id_secret, channel, user_id)
+        conv = self.store.get_conversation(user_hash, channel)
+        text = (text or "").strip()
+        self.store.log(user_hash, channel, "user", text)
+        reply = self._route(conv, text)
+        self.store.save_conversation(conv)
+        self.store.log(user_hash, channel, "bot", reply.text, reply.intent)
+        return reply
+
+    def _route(self, conv: Conversation, text: str) -> Reply:
+        st = conv.state
+        if not text:
+            return Reply(P.EMPTY, "vacio")
+        if intents.is_greeting(text):
+            conv.state = {}
+            return Reply(P.WELCOME, "saludo")
+        if intents.wants_human(text):
+            return self._handoff(conv, "pedido", text, P.HANDOFF_REQUESTED)
+        if st.get("flow") == "booking":
+            return self._booking_step(conv, text)
+        if st.pop("offered_handoff", False):
+            if intents.is_yes(text):
+                return self._handoff(conv, "sin_resolver", text, P.HANDOFF_REQUESTED)
+            if intents.is_no(text):
+                return Reply(P.DECLINED_HANDOFF, "rechaza_derivacion")
+        if intents.wants_booking(text):
+            conv.state = {"flow": "booking", "step": "nombre", "data": {}}
+            return Reply(P.BOOKING_START, "reserva")
+        if intents.is_thanks(text):
+            return Reply(P.THANKS, "gracias")
+        return self._answer(conv, text)
+
+    # --- RAG answers and handoff ----------------------------------------
+    def _answer(self, conv: Conversation, text: str) -> Reply:
+        ans = self.rag.answer(text)
+        if ans.resolved:
+            conv.unresolved = 0
+            return Reply(self._with_sources(ans), "consulta", sources=tuple(ans.sources))
+        conv.unresolved += 1
+        if conv.unresolved >= self.settings.max_unresolved:
+            return self._handoff(conv, "sin_resolver", text, P.HANDOFF_UNRESOLVED)
+        conv.state["offered_handoff"] = True
+        return Reply(P.NOT_FOUND, "sin_respuesta")
+
+    @staticmethod
+    def _with_sources(ans: RagAnswer) -> str:
+        return f"{ans.text}\n\n{P.SOURCE_LINE.format(sources='; '.join(ans.sources))}"
+
+    def _handoff(self, conv: Conversation, reason: str, text: str, message: str) -> Reply:
+        hid = self.store.add_handoff(conv.user_hash, conv.channel, reason, text)
+        conv.state = {}
+        conv.unresolved = 0
+        if self.notifier:
+            alert = P.ADMIN_ALERT.format(
+                id=hid, reason=reason, channel=conv.channel, user=conv.user_hash[:10], text=text[:300]
+            )
+            try:
+                self.notifier(alert)
+            except Exception:  # an alert failure must never break the user's reply
+                pass
+        return Reply(message, "derivacion", handoff=True)
+
+    # --- booking flow ---------------------------------------------------
+    def _booking_step(self, conv: Conversation, text: str) -> Reply:
+        st = conv.state
+        step, data = st["step"], st["data"]
+        if intents.is_cancel(text):
+            conv.state = {}
+            return Reply(P.BOOKING_CANCELLED, "reserva_cancelada")
+        if intents.wants_booking(text):
+            return Reply(P.ALREADY_BOOKING + P.ASK[step], "reserva")
+        if step == "nombre" and intents.looks_like_question(text):
+            # "cuanto sale la visita" would otherwise pass as a (strange) name
+            return self._invalid(text, step, "nombre")
+
+        if step == "confirmar":
+            if intents.is_yes(text):
+                bid = self.store.add_booking(
+                    conv.user_hash, conv.channel, data["name"], data["date"], data["people"], data["phone"]
+                )
+                conv.state = {}
+                return Reply(P.BOOKING_DONE.format(id=bid), "reserva_pendiente", booking_id=bid)
+            if intents.is_no(text):
+                conv.state = {}
+                return Reply(P.BOOKING_DISCARDED, "reserva_descartada")
+            return self._invalid(text, "confirmar", "confirmar")
+
+        value, error = self._parse(step, text)
+        if error:
+            return self._invalid(text, step, error)
+
+        if step == "nombre":
+            data["name"] = value
+            st["step"] = "fecha"
+            return Reply(P.GOT_NAME.format(name=value) + P.ASK["fecha"], "reserva")
+        if step == "fecha":
+            data["date"] = value.isoformat()
+            st["step"] = "personas"
+            return Reply(P.ASK["personas"], "reserva")
+        if step == "personas":
+            if value > self.settings.max_group:
+                msg = P.HANDOFF_BIG_GROUP.format(max_group=self.settings.max_group)
+                return self._handoff(conv, "grupo_grande", text, msg)
+            data["people"] = value
+            st["step"] = "telefono"
+            return Reply(P.ASK["telefono"], "reserva")
+        # telefono
+        data["phone"] = value
+        st["step"] = "confirmar"
+        summary = P.SUMMARY.format(
+            name=data["name"],
+            date=booking.format_date(date.fromisoformat(data["date"])),
+            people=booking.format_people(data["people"]),
+            phone=data["phone"],
+        )
+        return Reply(f"{summary} {P.ASK['confirmar']}", "reserva")
+
+    def _parse(self, step: str, text: str):
+        if step == "nombre":
+            return booking.parse_name(text)
+        if step == "fecha":
+            return booking.parse_date(text, self.today())
+        if step == "personas":
+            return booking.parse_people(text)
+        return booking.parse_phone(text)
+
+    def _invalid(self, text: str, step: str, error: str) -> Reply:
+        """Invalid input: answer it if it was a side question, then ask again."""
+        resume = P.RESUME.format(ask=P.ASK[step])
+        if intents.looks_like_question(text):
+            ans = self.rag.answer(text)  # side questions do not count towards the handoff limit
+            body = self._with_sources(ans) if ans.resolved else P.NOT_FOUND_IN_FLOW
+            return Reply(body + resume, "consulta_en_reserva", sources=tuple(ans.sources))
+        hint = P.INVALID[error]
+        if step != "fecha" or error == "fecha":
+            return Reply(hint + resume, "reserva_invalida")
+        return Reply(f"{hint} {P.ASK['fecha']}", "reserva_invalida")
