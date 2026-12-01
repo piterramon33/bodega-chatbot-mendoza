@@ -1,0 +1,243 @@
+# Chatbot RAG para bodegas de Mendoza 🍷
+
+**[English version](README.en.md)**
+
+Chatbot de demo para **Bodega Ejemplo Los Andes**, una bodega ficticia de Mendoza. Responde sobre
+vinos, horarios, visitas y tarifas usando solo los documentos de [`docs/`](docs/), toma solicitudes
+de reserva y deriva a una persona cuando no puede ayudar. Funciona por **Telegram**, por
+**WhatsApp Cloud API** y por un **simulador de consola**.
+
+> Proyecto de portfolio. La bodega, los vinos, los precios, las direcciones y los teléfonos son inventados.
+
+Salida real del simulador en modo offline (sin LLM, copia la línea del documento; con LLM la
+respuesta se redacta, siempre con la misma fuente):
+
+```
+Vos: ¿Cuánto sale el Malbec Reserva 2021?
+Bot: Precio de la botella de Malbec Reserva 2021: ARS 18.500.
+
+     📄 Fuente: catalogo_vinos.md › Malbec Reserva 2021
+
+Vos: quiero reservar
+Bot: ¡Dale! Te tomo una solicitud de reserva (escribí «cancelar» para salir). Primero, ¿a nombre de quién?
+...
+Bot: ¡Listo! Dejé tu solicitud #1 como PENDIENTE. Ojo: todavía no es una reserva confirmada.
+     El equipo revisa la disponibilidad y te contacta para confirmarla.
+```
+
+## Qué hace
+
+| Comportamiento | Cómo está resuelto |
+|-|-|
+| Responde **solo con los documentos** | RAG: busca los fragmentos más parecidos, el LLM tiene que citar `[n]` cada dato. Una respuesta sin cita válida se descarta. |
+| Si no está, **lo dice y ofrece una persona** | Dos capas: si ningún fragmento supera `MIN_SCORE` no se llama al LLM; si el LLM responde `NO_SE`, tampoco se inventa nada. |
+| **No inventa precios, stock ni disponibilidad** | Regla explícita en el prompt + los documentos dicen que el stock se confirma en la tienda. |
+| **Reservas**: nombre, fecha, personas, teléfono | Máquina de estados sin LLM ([`booking.py`](app/bot/booking.py)): valida cada dato, resume, pide confirmación y guarda una solicitud `pendiente`. Nunca confirma. |
+| **Deriva a una persona** | Cuando el usuario lo pide, después de **2 respuestas seguidas sin resolver**, o con grupos de más de 12 personas. Queda registrada y, opcionalmente, avisa a un chat de Telegram del equipo. |
+| Tono **rioplatense y corto** | Prompt + mensajes fijos en [`prompts.py`](app/bot/prompts.py). |
+| **Privacidad** | En SQLite el ID de usuario se guarda como HMAC-SHA256 con una clave secreta, nunca en claro. |
+
+## Arquitectura
+
+```
+Telegram ─┐                                    ┌─ intents (reglas)
+WhatsApp ─┼─> canal (parse/send) ─> Engine ────┼─ reserva (máquina de estados) ─> SQLite
+Consola ──┘   intercambiable                   └─ RAG: embeddings API ─> Chroma ─> LLM con citas
+```
+
+- `app/channels/`: cada canal implementa `parse(payload)` y `send(chat_id, text)`. El motor no sabe
+  de qué canal viene el mensaje; sumar uno nuevo es escribir una clase más.
+- `app/bot/engine.py`: decide si el mensaje es saludo, pedido de persona, paso de reserva o consulta.
+- `app/rag/`: ingesta, chunking y recuperación adaptados de
+  [rag-over-your-docs](https://github.com/piterramon33/rag-over-your-docs). Cambios principales:
+  - **chunks por título `##`**: cada vino queda junto a su precio y cada cita apunta a una sección;
+  - **embeddings por API** compatible con OpenAI (antes era un modelo local);
+  - **todo en español**: prompt, normalización de acentos y modo offline.
+- `app/storage/db.py`: conversaciones, mensajes, solicitudes de reserva y derivaciones.
+
+## Inicio rápido (Windows / PowerShell)
+
+Requiere Python 3.11 o superior.
+
+```powershell
+py -3.13 -m venv .venv
+```
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+```powershell
+pip install -r requirements-dev.txt
+```
+```powershell
+Copy-Item .env.example .env
+```
+
+**Sin claves** (modo offline: buscador léxico y respuestas copiadas del documento, sin LLM):
+
+```powershell
+python scripts\chat.py --offline
+```
+
+**Con claves**: completá `LLM_API_KEY` en `.env` (por defecto usa OpenAI: `gpt-4o-mini` y
+`text-embedding-3-small`; sirve cualquier endpoint compatible, con URL y clave separadas para
+embeddings si querés) y corré:
+
+```powershell
+python scripts\ingest.py
+```
+```powershell
+python scripts\chat.py
+```
+
+En el simulador: `/reservas` lista las solicitudes pendientes, `/derivaciones` las derivaciones, `/salir` sale.
+
+## Telegram
+
+1. Hablale a [@BotFather](https://t.me/BotFather), creá un bot con `/newbot` y copiá el token en `TELEGRAM_BOT_TOKEN`.
+2. Inventá un texto aleatorio para `TELEGRAM_WEBHOOK_SECRET` (letras, números, `_` y `-`).
+
+**Opción A, sin túnel (la más rápida para probar)**, con long polling:
+
+```powershell
+python scripts\telegram_polling.py
+```
+
+**Opción B, webhook con túnel** (como funcionaría en producción). En una terminal levantá la API:
+
+```powershell
+uvicorn app.main:app --port 8000
+```
+
+En otra, el túnel. Con **cloudflared** no hace falta cuenta:
+
+```powershell
+winget install --id Cloudflare.cloudflared
+```
+```powershell
+cloudflared tunnel --url http://localhost:8000
+```
+
+Copiá la URL `https://<algo>.trycloudflare.com` que imprime y registrala en Telegram:
+
+```powershell
+python scripts\set_webhook.py https://<algo>.trycloudflare.com
+```
+
+Telegram va a mandar cada mensaje a `/webhook/telegram` con el header
+`X-Telegram-Bot-Api-Secret-Token`; si no coincide con tu secreto, la API responde 401.
+`python scripts\set_webhook.py --info` muestra el estado y `--delete` lo borra.
+
+Alternativa con **ngrok** (pide cuenta gratuita): `ngrok http 8000` y usás la URL `https://...ngrok-free.app` igual que arriba.
+La URL del túnel cambia cada vez que lo reiniciás: volvé a correr `set_webhook.py`.
+
+**Avisos de derivación**: poné en `ADMIN_CHAT_ID` el ID de tu chat (escribile al bot y miralo en
+`https://api.telegram.org/bot<TOKEN>/getUpdates`) y cada derivación te llega como mensaje. Sin
+`ADMIN_CHAT_ID`, quedan en el log y en la tabla `handoffs`.
+
+## WhatsApp Cloud API
+
+La capa está implementada y testeada con payloads de ejemplo de Meta, **pero no se probó contra
+una cuenta real** (requiere una app de Meta y un número de WhatsApp Business).
+
+1. En [developers.facebook.com](https://developers.facebook.com/) creá una app tipo *Business* y agregá el producto **WhatsApp**.
+2. Copiá el *token de acceso* a `WHATSAPP_TOKEN`, el *Phone number ID* a `WHATSAPP_PHONE_NUMBER_ID`
+   y el *App secret* (Configuración de la app → Básica) a `WHATSAPP_APP_SECRET`.
+3. Inventá un `WHATSAPP_VERIFY_TOKEN`.
+4. Con la API y el túnel corriendo, en WhatsApp → Configuración → Webhook poné
+   `https://<tu-túnel>/webhook/whatsapp` y el mismo verify token, y suscribite al campo `messages`.
+
+La API responde el desafío `hub.challenge` en el `GET` y verifica la firma `X-Hub-Signature-256`
+de cada `POST` con el app secret.
+
+## Docker
+
+```powershell
+docker compose up --build
+```
+
+Con túnel incluido (la URL aparece en los logs del servicio `tunnel`):
+
+```powershell
+docker compose --profile tunnel up --build
+```
+
+La base SQLite y el índice viven en el volumen `bot-data`. Al arrancar, si el índice está vacío
+(o se cambió el modelo de embeddings), se indexa `docs/` automáticamente.
+
+## Endpoints
+
+| Método | Ruta | Para qué |
+|-|-|-|
+| GET | `/health` | Estado y canales configurados |
+| POST | `/chat` | `{"user_id": "...", "text": "..."}` → respuesta JSON, sin canal (demo / curl) |
+| POST | `/webhook/telegram` | Updates de Telegram (verifica el secret token) |
+| GET/POST | `/webhook/whatsapp` | Verificación y mensajes de WhatsApp (verifica la firma) |
+
+## Datos y privacidad
+
+- Tablas: `conversations`, `messages`, `booking_requests` (`status = 'pendiente'`) y `handoffs`.
+- El ID de Telegram o el número de WhatsApp se guarda como `HMAC-SHA256(USER_ID_SECRET, "canal:id")`.
+  Un SHA-256 simple se podría revertir probando todos los IDs posibles; con la clave secreta, no.
+  Cambiá `USER_ID_SECRET` en `.env`.
+- **Límite de la demo**: para registrar una solicitud de reserva hay que guardar nombre y teléfono
+  en texto plano, y los mensajes del chat también se guardan. Está pensado para datos ficticios;
+  con datos reales habría que cifrar esas columnas y definir un plazo de borrado.
+
+## Tests
+
+```powershell
+python -m pytest
+```
+
+Corren sin claves ni red (embedder por hash y selector de frases):
+
+- [`test_retrieval.py`](tests/test_retrieval.py): para cada pregunta, el primer resultado y la
+  respuesta citan **el documento y la sección correctos**. Las preguntas fuera de tema no se
+  responden, y una respuesta sin cita válida se descarta.
+- [`test_booking.py`](tests/test_booking.py): el flujo completo guarda una solicitud `pendiente`.
+  También cubre fechas inválidas, pasadas, con menos de 48 h o en domingo, la cancelación a mitad
+  del flujo, las preguntas en el medio de la reserva y los grupos grandes.
+- [`test_handoff_and_privacy.py`](tests/test_handoff_and_privacy.py): derivación por pedido y tras
+  2 respuestas sin resolver, y que el ID crudo nunca llegue a la base.
+- [`test_channels.py`](tests/test_channels.py): webhooks de Telegram y WhatsApp, con secreto y
+  firma correctos e incorrectos.
+
+## Calibrar `MIN_SCORE`
+
+El umbral depende del modelo de embeddings. `0.30` es un punto de partida para
+`text-embedding-3-small` y **no está calibrado con claves reales**. Probá preguntas que los
+documentos sí responden y otras que no, y elegí un valor entre los dos grupos:
+
+```powershell
+python scripts\search.py "¿Cuánto sale el Malbec Reserva?"
+```
+
+## Estructura
+
+```
+app/
+  config.py            settings desde .env
+  main.py              FastAPI: /health, /chat, webhooks
+  services.py          arma motor y canales
+  rag/                 load, chunk, embed, index, answer, retriever
+  bot/                 engine, intents, booking, prompts
+  channels/            base, telegram, whatsapp, console
+  storage/db.py        SQLite
+docs/                  base de conocimiento ficticia (5 archivos .md)
+scripts/               chat, ingest, search, set_webhook, telegram_polling
+tests/
+```
+
+## Limitaciones conocidas
+
+- Cada pregunta se responde sola: no usa el historial para seguimientos como «¿y el de 2020?».
+- Las intenciones (reservar, hablar con una persona, sí/no) se detectan con reglas: son
+  predecibles, pero no entienden cualquier forma de decirlo.
+- El modo offline es léxico: sirve para tests y demos, no para producción.
+- `/chat` no tiene autenticación; en un despliegue real conviene desactivarlo o protegerlo.
+- No hay panel para que el equipo gestione las solicitudes: están en SQLite.
+
+## Licencia
+
+[MIT](LICENSE). La ingesta y la recuperación vienen de
+[rag-over-your-docs](https://github.com/piterramon33/rag-over-your-docs), del mismo autor.
