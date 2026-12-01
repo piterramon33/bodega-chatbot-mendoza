@@ -1,8 +1,12 @@
 # Catálogo de vinos de Bodega Ejemplo Los Andes
 
 > Bodega ficticia creada para una demo. Todos los vinos, precios y datos son inventados.
-> Precios de referencia en pesos argentinos (ARS), por botella de 750 ml, vigentes para la temporada 2026.
-> El precio final y el stock se confirman siempre en la tienda de la bodega: el asistente no informa stock.
+
+## Precios y stock
+
+- Los precios del catálogo son de referencia, en pesos argentinos (ARS), por botella de 750 ml, para la temporada 2026.
+- El precio final y el stock se confirman siempre en la tienda de la bodega.
+- El asistente virtual no informa stock ni disponibilidad de añadas.
 
 ## Malbec Línea Joven 2024
 

@@ -1,11 +1,11 @@
 # Horarios y ubicación de Bodega Ejemplo Los Andes
 
-> Bodega ficticia creada para una demo. Dirección, teléfonos y horarios son inventados.
+> Bodega ficticia creada para una demo: todos los datos de este documento son inventados.
 
 ## Horario de atención de la bodega y la tienda
 
-- Lunes a viernes: de 10:00 a 18:00.
-- Sábados: de 10:00 a 14:00.
+- La bodega abre de lunes a viernes, de 10:00 a 18:00.
+- Los sábados abre de 10:00 a 14:00.
 - Domingos: cerrado.
 - La tienda de vinos atiende en el mismo horario que la bodega.
 
@@ -25,7 +25,7 @@
 ## Ubicación y cómo llegar
 
 - Dirección (ficticia): Calle de los Viñedos 1234, Luján de Cuyo, Mendoza.
-- Está a unos 30 minutos en auto desde el centro de la ciudad de Mendoza.
+- La bodega está a unos 30 minutos en auto desde el centro de la ciudad de Mendoza.
 - Hay estacionamiento propio y gratuito para visitantes.
 - No hay transporte público que llegue hasta la puerta; se recomienda auto, remís o una excursión.
 

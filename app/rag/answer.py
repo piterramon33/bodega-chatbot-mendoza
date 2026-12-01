@@ -1,0 +1,80 @@
+"""Step 6: answer from the retrieved chunks only, citing them as [n]."""
+from __future__ import annotations
+
+import re
+from typing import Protocol
+
+from .index import Hit
+from .text import tokens
+
+NO_SE = "NO_SE"  # sentinel the model must return when the passages lack the answer
+
+SYSTEM_PROMPT = f"""Sos el asistente virtual de Bodega Ejemplo Los Andes, una bodega (ficticia) de Mendoza.
+Respondés preguntas de visitantes usando SOLO los fragmentos numerados del contexto.
+
+Reglas:
+- Usá únicamente datos que estén en los fragmentos. Nada de conocimiento externo.
+- Después de cada dato, citá el fragmento entre corchetes, por ejemplo: "La visita clásica dura 60 minutos [2]."
+- Nunca inventes ni estimes precios, stock, disponibilidad, fechas ni horarios. Si un dato no figura, no lo des.
+- No confirmes reservas ni lugares disponibles: las reservas que se piden por chat quedan pendientes hasta que el equipo las confirma.
+- Si los fragmentos no alcanzan para responder, respondé exactamente: {NO_SE}
+- Hablá en español rioplatense, con tono cercano y tratando de "vos". Máximo 3 oraciones, sin listas largas."""
+
+
+class AnswerModel(Protocol):
+    def __call__(self, question: str, hits: list[Hit]) -> str: ...
+
+
+def build_context(hits: list[Hit]) -> str:
+    return "\n\n".join(f"[{i}] ({h.chunk.label})\n{h.chunk.text}" for i, h in enumerate(hits, 1))
+
+
+class ApiLLM:
+    """Any OpenAI-compatible chat completions endpoint."""
+
+    def __init__(self, base_url: str, api_key: str, model: str):
+        if not api_key:
+            raise RuntimeError("Falta LLM_API_KEY en .env. Para probar sin claves usá OFFLINE=1.")
+        from openai import OpenAI
+
+        self._client = OpenAI(base_url=base_url, api_key=api_key)
+        self._model = model
+
+    def __call__(self, question: str, hits: list[Hit]) -> str:
+        resp = self._client.chat.completions.create(
+            model=self._model,
+            temperature=0,
+            max_tokens=300,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": f"Contexto:\n{build_context(hits)}\n\nPregunta: {question}"},
+            ],
+        )
+        return (resp.choices[0].message.content or "").strip()
+
+
+class OfflineLLM:
+    """No-LLM stand-in: returns the line of the context that best overlaps the question.
+
+    It copies text instead of reasoning, so it never invents anything, but it is
+    only good enough for tests and key-less demos.
+    """
+
+    def __call__(self, question: str, hits: list[Hit]) -> str:
+        q = set(tokens(question))
+        best, best_score, best_n = "", 0, 1
+        for n, h in enumerate(hits, 1):
+            for line in re.split(r"\n+|(?<=[.!?])\s+", h.chunk.text):
+                line = line.strip().lstrip("->").strip(" -")
+                if not line:
+                    continue
+                score = len(q & set(tokens(line)))
+                if score > best_score:
+                    best, best_score, best_n = line, score, n
+        return f"{best} [{best_n}]" if best else NO_SE
+
+
+def make_llm(settings) -> AnswerModel:
+    if settings.offline:
+        return OfflineLLM()
+    return ApiLLM(settings.llm_base_url, settings.llm_api_key, settings.llm_model)
