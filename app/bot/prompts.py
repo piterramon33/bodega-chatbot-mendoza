@@ -56,7 +56,7 @@ INVALID = {
 }
 SUMMARY = "Reviso: {name} · {date} · {people} · tel. {phone}."
 BOOKING_DONE = (
-    "¡Listo! Dejé tu solicitud #{id} como *pendiente*. "
+    "¡Listo! Dejé tu solicitud #{id} como PENDIENTE. "
     "Ojo: todavía no es una reserva confirmada. El equipo revisa la disponibilidad y te contacta para confirmarla."
 )
 BOOKING_DISCARDED = "Ok, la descarté. Si querés empezar de nuevo escribí «reservar»."

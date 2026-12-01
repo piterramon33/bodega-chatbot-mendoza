@@ -29,7 +29,7 @@ def test_happy_path_saves_pending_request(engine):
 
     done = replies[-1]
     assert done.booking_id is not None
-    assert "pendiente" in done.text
+    assert "pendiente" in done.text.lower()
     assert "no es una reserva confirmada" in done.text
 
     rows = engine.store.bookings()
