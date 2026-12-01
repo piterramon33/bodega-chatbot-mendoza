@@ -82,6 +82,11 @@ def test_products_not_in_the_catalogue_get_no_price(rag, question):
     assert not ans.resolved, f"answered {ans.text!r} from {ans.sources}"
 
 
+def test_policy_question_with_filler_words_is_answered(rag):
+    ans = rag.answer("¿Necesito reserva para la visita?")
+    assert ans.resolved and ans.files == ["politica_reservas.md"]
+
+
 def test_real_product_with_shared_words_is_still_answered(rag):
     ans = rag.answer("¿Tienen Pinot Noir?")
     assert ans.resolved and "Pinot Noir" in ans.text

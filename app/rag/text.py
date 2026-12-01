@@ -12,7 +12,8 @@ STOP = set(
     sobre soy su sus tambien te tenes tengo tiene tienen todo todos tu tus un una uno unos unas usted
     ustedes vos y ya yo
     hola buenas buen dia tardes noches gracias porfa favor quiero quisiera queria saber decime decir
-    podes podrias puedo puede pueden gustaria hacer hago
+    podes podrias puedo puede pueden gustaria hacer hago necesito necesitamos necesita falta conviene
+    consultar preguntar pregunta contame contas sabes info informacion che
     the of and to is are what how
     """.split()
 )

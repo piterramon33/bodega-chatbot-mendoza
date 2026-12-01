@@ -202,6 +202,10 @@ Corren sin claves ni red (embedder por hash y selector de frases):
   2 respuestas sin resolver, y que el ID crudo nunca llegue a la base.
 - [`test_channels.py`](tests/test_channels.py): webhooks de Telegram y WhatsApp, con secreto y
   firma correctos e incorrectos.
+- [`test_api_and_guards.py`](tests/test_api_and_guards.py): el camino con API se ejerce con el SDK
+  real de OpenAI y HTTP simulado, comprobando el endpoint, el prompt y que las citas se parseen.
+  También verifica que un vino que no está en el catálogo no reciba un precio ajeno y que una caída
+  de la API igual devuelva una respuesta.
 
 ## Calibrar `MIN_SCORE`
 
