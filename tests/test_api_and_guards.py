@@ -42,6 +42,17 @@ def test_api_embedder_uses_the_embeddings_endpoint():
     assert seen["auth"] == "Bearer test"
 
 
+def test_api_embedder_accepts_items_without_index():
+    """Gemini's OpenAI-compatible endpoint omits "index": keep the response order."""
+    def handler(request):
+        body = json.loads(request.content)
+        data = [{"object": "embedding", "embedding": [float(i)]} for i in range(len(body["input"]))]
+        return hx.Response(200, json={"object": "list", "data": data, "model": body["model"]})
+
+    emb = ApiEmbedder("", "", "gemini-embedding-2", client=fake_openai(handler))
+    assert emb.embed(["a", "b", "c"]) == [[0.0], [1.0], [2.0]]
+
+
 def test_api_llm_gets_the_grounding_prompt_and_its_answer_is_cited(rag):
     seen = {}
 
@@ -85,6 +96,34 @@ def test_reasoning_effort_is_forwarded_for_thinking_models(rag):
     llm = ApiLLM("", "", "gemini-3.8-flash", client=fake_openai(handler), reasoning_effort="low")
     llm("¿Cuánto sale el Malbec Reserva 2021?", rag.search("¿Cuánto sale el Malbec Reserva 2021?"))
     assert handler.body["reasoning_effort"] == "low"
+
+
+def test_overloaded_model_falls_back_to_the_next_one(rag):
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body["model"])
+        if body["model"] == "gemini-3.8-flash":
+            return hx.Response(503, json={"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}})
+        return _chat_response("Sale ARS 18.500 [1].")(request)
+
+    client = OpenAI(api_key="test", base_url="https://fake.local/v1", max_retries=0,
+                    http_client=hx.Client(transport=hx.MockTransport(handler)))
+    llm = ApiLLM("", "", "gemini-3.8-flash", client=client, fallbacks=("gemini-3.5-flash-lite",))
+    out = llm("¿Cuánto sale el Malbec Reserva 2021?", rag.search("¿Cuánto sale el Malbec Reserva 2021?"))
+    assert out == "Sale ARS 18.500 [1]."
+    assert calls == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+
+def test_non_retryable_error_is_raised(rag):
+    handler = lambda request: hx.Response(401, json={"error": {"message": "bad key"}})  # noqa: E731
+    client = OpenAI(api_key="test", base_url="https://fake.local/v1", max_retries=0,
+                    http_client=hx.Client(transport=hx.MockTransport(handler)))
+    llm = ApiLLM("", "", "a", client=client, fallbacks=("b",))
+    import openai
+    with pytest.raises(openai.AuthenticationError):
+        llm("x", rag.search("¿Cuánto sale el Malbec Reserva 2021?"))
 
 
 def test_empty_answer_from_a_thinking_model_is_unresolved(rag):

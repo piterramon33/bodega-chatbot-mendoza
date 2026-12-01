@@ -1,11 +1,14 @@
 """Step 6: answer from the retrieved chunks only, citing them as [n]."""
 from __future__ import annotations
 
+import logging
 import re
 from typing import Protocol
 
 from .index import Hit
 from .text import tokens
+
+log = logging.getLogger("bodega")
 
 NO_SE = "NO_SE"  # sentinel the model must return when the passages lack the answer
 
@@ -32,33 +35,47 @@ def build_context(hits: list[Hit]) -> str:
 class ApiLLM:
     """Any OpenAI-compatible chat completions endpoint."""
 
+    RETRYABLE = {429, 500, 502, 503, 504}  # overloaded / quota / transient: try the next model
+
     def __init__(self, base_url: str, api_key: str, model: str, client=None,
-                 max_tokens: int = 1024, reasoning_effort: str = ""):
+                 max_tokens: int = 1024, reasoning_effort: str = "", fallbacks: tuple[str, ...] = ()):
         if client is None:
             if not api_key:
                 raise RuntimeError("Falta LLM_API_KEY en .env. Para probar sin claves usá OFFLINE=1.")
             from openai import OpenAI
 
-            client = OpenAI(base_url=base_url, api_key=api_key)
+            # a chat user is waiting: fail fast and move on to the fallback model
+            client = OpenAI(base_url=base_url, api_key=api_key, timeout=30, max_retries=1)
         self._client = client  # injectable for tests
-        self._model = model
+        self._models = [model, *[m for m in fallbacks if m and m != model]]
         self._max_tokens = max_tokens
         self._reasoning_effort = reasoning_effort
 
     def __call__(self, question: str, hits: list[Hit]) -> str:
+        import openai
+
         extra = {"reasoning_effort": self._reasoning_effort} if self._reasoning_effort else {}
-        resp = self._client.chat.completions.create(
-            model=self._model,
-            temperature=0,
-            max_tokens=self._max_tokens,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": f"Contexto:\n{build_context(hits)}\n\nPregunta: {question}"},
-            ],
-            **extra,
-        )
-        # an empty answer (e.g. the model spent the budget thinking) has no citation -> unresolved
-        return (resp.choices[0].message.content or "").strip()
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": f"Contexto:\n{build_context(hits)}\n\nPregunta: {question}"},
+        ]
+        last_error: Exception | None = None
+        for model in self._models:
+            try:
+                resp = self._client.chat.completions.create(
+                    model=model, temperature=0, max_tokens=self._max_tokens, messages=messages, **extra
+                )
+            except openai.APIStatusError as e:
+                if e.status_code not in self.RETRYABLE:
+                    raise
+                last_error = e
+            except (openai.APITimeoutError, openai.APIConnectionError) as e:
+                last_error = e
+            else:
+                # an empty answer (the model spent the budget thinking) has no citation -> unresolved
+                return (resp.choices[0].message.content or "").strip()
+            log.warning("LLM %s failed (%s), trying the next model", model, type(last_error).__name__)
+        raise last_error  # every model failed: the engine answers with a "technical problem" message
 
 
 # Question words that say *what kind* of answer is wanted, not *what about*.
@@ -109,4 +126,5 @@ def make_llm(settings) -> AnswerModel:
     if settings.offline:
         return OfflineLLM(settings.docs_dir)
     return ApiLLM(settings.llm_base_url, settings.llm_api_key, settings.llm_model,
-                  max_tokens=settings.llm_max_tokens, reasoning_effort=settings.llm_reasoning_effort)
+                  max_tokens=settings.llm_max_tokens, reasoning_effort=settings.llm_reasoning_effort,
+                  fallbacks=settings.llm_fallback_models)

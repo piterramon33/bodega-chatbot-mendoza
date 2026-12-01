@@ -59,10 +59,16 @@ class ApiEmbedder:
         out: list[list[float]] = []
         for i in range(0, len(texts), self._batch):
             # explicit "float": not every OpenAI-compatible provider supports the SDK's base64 default
-            resp = self._client.embeddings.create(
-                model=self._model, input=texts[i : i + self._batch], encoding_format="float"
-            )
-            out.extend(d.embedding for d in sorted(resp.data, key=lambda d: d.index))
+            batch = texts[i : i + self._batch]
+            resp = self._client.embeddings.create(model=self._model, input=batch, encoding_format="float")
+            data = list(resp.data)
+            # OpenAI returns an "index" per item; Gemini's compatible endpoint sends none,
+            # in which case the response order is the input order.
+            if all(d.index is not None for d in data):
+                data.sort(key=lambda d: d.index)
+            if len(data) != len(batch):
+                raise RuntimeError(f"embeddings API returned {len(data)} vectors for {len(batch)} texts")
+            out.extend(d.embedding for d in data)
         return out
 
 

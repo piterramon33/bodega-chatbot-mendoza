@@ -7,6 +7,12 @@
 - Las mascotas pueden quedarse en los jardines y el estacionamiento, siempre con correa.
 - No pueden entrar a la sala de elaboración, la cava ni el restaurante.
 
+## ¿Se puede ir con chicos?
+
+- Sí, los chicos y adolescentes son bienvenidos en todas las visitas.
+- Los menores de 18 años no pagan la visita y no participan de las degustaciones.
+- En el almuerzo de pasos hay menú infantil.
+
 ## ¿La bodega es accesible para personas con movilidad reducida?
 
 - Sí. La sala de degustación, la tienda y los baños son accesibles con silla de ruedas.

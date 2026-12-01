@@ -10,6 +10,7 @@
 
 ## Malbec Línea Joven 2024
 
+- Tipo: vino tinto joven.
 - Varietal: 100 % Malbec, Valle de Uco.
 - Estilo: vino joven sin paso por madera, frutado, con notas de ciruela y violeta.
 - Maridaje: empanadas, pastas con salsa roja, pizzas.
@@ -17,6 +18,7 @@
 
 ## Malbec Reserva 2021
 
+- Tipo: vino tinto.
 - Varietal: 100 % Malbec, Luján de Cuyo.
 - Crianza: 12 meses en barricas de roble francés.
 - Notas: frutos rojos maduros, vainilla y especias suaves.
@@ -25,6 +27,7 @@
 
 ## Gran Malbec Los Andes 2019
 
+- Tipo: vino tinto de alta gama.
 - Varietal: 100 % Malbec de viñedos de altura (1.100 m s. n. m.).
 - Crianza: 18 meses en barricas nuevas de roble francés.
 - Producción limitada y numerada.
@@ -33,6 +36,7 @@
 
 ## Cabernet Franc Reserva 2022
 
+- Tipo: vino tinto.
 - Varietal: 100 % Cabernet Franc, Valle de Uco.
 - Crianza: 10 meses en roble.
 - Notas: pimiento asado, frutos negros y hierbas.
@@ -41,6 +45,7 @@
 
 ## Blend de Tintos Cordillera 2020
 
+- Tipo: vino tinto (corte).
 - Corte: 50 % Malbec, 30 % Cabernet Sauvignon, 20 % Petit Verdot.
 - Crianza: 14 meses en barricas de roble francés y americano.
 - Maridaje: carnes braseadas, guisos.
@@ -48,6 +53,7 @@
 
 ## Torrontés Línea Joven 2025
 
+- Tipo: vino blanco.
 - Varietal: 100 % Torrontés.
 - Estilo: blanco aromático, floral y fresco.
 - Maridaje: comida picante, ceviche, aperitivo.
@@ -55,6 +61,7 @@
 
 ## Chardonnay Reserva 2023
 
+- Tipo: vino blanco.
 - Varietal: 100 % Chardonnay, Valle de Uco.
 - Crianza: 6 meses en barrica, 30 % del vino.
 - Maridaje: pescados, pollo, pastas con crema.
@@ -62,6 +69,7 @@
 
 ## Rosado de Malbec 2025
 
+- Tipo: vino rosado.
 - Varietal: Malbec vinificado en rosado.
 - Estilo: seco, fresco, con notas de frutilla.
 - Maridaje: ensaladas, picadas, tardes de verano.
@@ -69,6 +77,7 @@
 
 ## Espumante Extra Brut Los Andes
 
+- Tipo: espumante (vino blanco espumoso).
 - Corte: Chardonnay y Pinot Noir, método tradicional (champenoise).
 - Maridaje: brindis, entradas, mariscos.
 - Precio de la botella de Espumante Extra Brut: ARS 15.800.

@@ -17,7 +17,8 @@ CASES = [
     ("¿Con cuánta anticipación puedo cancelar sin costo?", "politica_reservas.md", "Cancelaciones y cambios", "24 horas"),
     ("¿Puedo ir con mi perro?", "preguntas_frecuentes.md", "¿Puedo ir con mi mascota?", "correa"),
     ("¿Dónde queda la bodega?", "horarios.md", "Ubicación y cómo llegar", "Luján de Cuyo"),
-    ("¿Los menores pagan la visita?", "visitas_y_tarifas.md", "Menores de edad", "no pagan"),
+    ("¿Hay menú infantil?", "visitas_y_tarifas.md", "Menores de edad", "20.000"),
+    ("¿Se puede ir con chicos?", "preguntas_frecuentes.md", "¿Se puede ir con chicos?", "bienvenidos"),
 ]
 
 

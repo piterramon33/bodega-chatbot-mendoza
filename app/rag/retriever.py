@@ -46,9 +46,17 @@ class Rag:
 
     # --- querying -------------------------------------------------------
     def search(self, question: str) -> list[Hit]:
+        """Top-k chunks, or [] when even the best one is below MIN_SCORE.
+
+        MIN_SCORE is a gate on the *best* match (is the question about our docs at all?),
+        not a filter on every chunk: "¿un blanco para pescado?" matches a FAQ entry best
+        (0.55) and the Chardonnay a bit lower (0.52); the LLM must see both to answer.
+        """
         qvec = self.embedder.embed([question])[0]
         hits = self.index.search(qvec, k=self.settings.top_k)
-        return [h for h in hits if h.score >= self.settings.min_score]
+        if not hits or hits[0].score < self.settings.min_score:
+            return []
+        return hits
 
     def answer(self, question: str) -> RagAnswer:
         hits = self.search(question)

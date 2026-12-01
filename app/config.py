@@ -36,6 +36,7 @@ class Settings:
     llm_model: str = "gpt-4o-mini"
     llm_max_tokens: int = 1024  # thinking models (Gemini, o-series) spend part of it on reasoning
     llm_reasoning_effort: str = ""  # "", "low", "medium"... sent only when set
+    llm_fallback_models: tuple[str, ...] = ()  # tried in order when the main model is overloaded
     # Embeddings (separate endpoint so you can mix providers); "hash" = offline, tests only
     embed_base_url: str = "https://api.openai.com/v1"
     embed_api_key: str = ""
@@ -81,6 +82,7 @@ class Settings:
             llm_model=_env("LLM_MODEL", cls.llm_model),
             llm_max_tokens=int(_env("LLM_MAX_TOKENS", str(cls.llm_max_tokens))),
             llm_reasoning_effort=_env("LLM_REASONING_EFFORT"),
+            llm_fallback_models=tuple(m.strip() for m in _env("LLM_FALLBACK_MODELS").split(",") if m.strip()),
             embed_base_url=_env("EMBED_BASE_URL", llm_base),
             embed_api_key=_env("EMBED_API_KEY", llm_key),
             embed_model="hash" if offline else _env("EMBED_MODEL", cls.embed_model),
