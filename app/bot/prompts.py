@@ -29,6 +29,10 @@ HANDOFF_BIG_GROUP = (
 ADMIN_ALERT = "🔔 Derivación #{id} ({reason}) · canal {channel} · usuario {user}\nÚltimo mensaje: {text}"
 
 SOURCE_LINE = "📄 Fuente: {sources}"
+TECH_ERROR = (
+    "Uy, tuve un problema técnico y no pude responderte. Probá de nuevo en un rato, "
+    "o escribí «quiero hablar con una persona»."
+)
 
 # --- booking flow ---------------------------------------------------------
 BOOKING_START = (

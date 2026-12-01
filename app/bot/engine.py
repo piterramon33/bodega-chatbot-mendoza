@@ -12,6 +12,7 @@ Routing order for each message:
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import date
 from typing import Callable
@@ -23,6 +24,7 @@ from . import booking, intents
 from . import prompts as P
 
 Notifier = Callable[[str], None]
+log = logging.getLogger("bodega")
 
 
 @dataclass
@@ -55,7 +57,11 @@ class Engine:
         conv = self.store.get_conversation(user_hash, channel)
         text = (text or "").strip()
         self.store.log(user_hash, channel, "user", text)
-        reply = self._route(conv, text)
+        try:
+            reply = self._route(conv, text)
+        except Exception:  # LLM/embedding API down, timeout...: the user still gets an answer
+            log.exception("engine error")
+            reply = Reply(P.TECH_ERROR, "error")
         self.store.save_conversation(conv)
         self.store.log(user_hash, channel, "bot", reply.text, reply.intent)
         return reply

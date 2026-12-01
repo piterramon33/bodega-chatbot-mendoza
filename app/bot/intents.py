@@ -20,6 +20,11 @@ _BOOK = re.compile(
     r"|\b(quiero|quisiera|queremos|quisieramos|me gustaria|nos gustaria|necesito|podes|podrias|haceme|hacenos|"
     r"anotame|anotanos|agendame|agendanos)\b.{0,30}\breserv\w*"
     r"|\b(agendar|agendame|anotame)\b.{0,30}\b(visita|degustacion|almuerzo)"
+    r"|\bhace(me|nos|s|rme|rnos)\b.{0,20}\breserv"
+)
+_BOOK_STRONG = re.compile(
+    r"\b(quiero|quisiera|queremos|quisieramos|me gustaria|nos gustaria|anotame|anotanos|agendame|agendanos)\b"
+    r"|\bhace(me|nos|s|r|rme|rnos)\b.{0,20}\breserv"
 )
 # Questions *about* bookings ("¿cómo cancelo una reserva?") must go to RAG, not start the flow.
 _BOOK_INFO = re.compile(r"\b(cancel\w*|cambi\w*|modific\w*|politica|anticipacion|seña|sena|devolu\w*|hace falta)\b")
@@ -40,6 +45,10 @@ def wants_human(text: str) -> bool:
 def wants_booking(text: str) -> bool:
     n = normalize(text)
     if _BOOK_INFO.search(n):
+        return False
+    # "¿Necesito reserva para la visita?" is a question about the policy, not a request,
+    # unless the user says it plainly ("¿me hacés una reserva?", "quiero reservar").
+    if "?" in text and not _BOOK_STRONG.search(n):
         return False
     return bool(_BOOK.search(n))
 

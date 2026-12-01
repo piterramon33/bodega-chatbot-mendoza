@@ -87,7 +87,8 @@ class Settings:
             chunk_size=int(_env("CHUNK_SIZE", str(cls.chunk_size))),
             chunk_overlap=int(_env("CHUNK_OVERLAP", str(cls.chunk_overlap))),
             top_k=int(_env("TOP_K", str(cls.top_k))),
-            min_score=float(_env("MIN_SCORE", "0.15" if offline else str(cls.min_score))),
+            # the offline hash embedder has its own scale: MIN_SCORE (tuned for real embeddings) is ignored
+            min_score=0.15 if offline else float(_env("MIN_SCORE", str(cls.min_score))),
             max_unresolved=int(_env("MAX_UNRESOLVED", str(cls.max_unresolved))),
             max_group=int(_env("MAX_GROUP", str(cls.max_group))),
             db_path=Path(_env("DB_PATH", str(cls.db_path))),

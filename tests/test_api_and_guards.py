@@ -1,0 +1,118 @@
+"""The API path (real OpenAI SDK, mocked HTTP), no-invention guards and error handling."""
+import json
+
+import pytest
+from openai import OpenAI
+
+from app.bot import intents
+from app.bot.engine import Engine
+from app.config import Settings
+from app.rag.answer import NO_SE, ApiLLM
+from app.rag.embed import ApiEmbedder
+from app.rag.retriever import Rag
+from app.storage.db import Store
+
+try:  # recent openai SDKs run on httpx2; older ones on httpx
+    import httpx2 as hx
+except ImportError:  # pragma: no cover
+    import httpx as hx
+
+
+def fake_openai(handler) -> OpenAI:
+    return OpenAI(api_key="test", base_url="https://fake.local/v1",
+                  http_client=hx.Client(transport=hx.MockTransport(handler)))
+
+
+def test_api_embedder_uses_the_embeddings_endpoint():
+    seen = {}
+
+    def handler(request):
+        body = json.loads(request.content)
+        seen.update(path=request.url.path, body=body, auth=request.headers.get("authorization"))
+        data = [{"object": "embedding", "index": i, "embedding": [float(i), 1.0]} for i in range(len(body["input"]))]
+        return hx.Response(200, json={"object": "list", "data": data[::-1],  # out of order on purpose
+                                      "model": body["model"], "usage": {"prompt_tokens": 2, "total_tokens": 2}})
+
+    emb = ApiEmbedder("", "", "text-embedding-3-small", client=fake_openai(handler))
+    assert emb.embed(["uno", "dos"]) == [[0.0, 1.0], [1.0, 1.0]]  # re-ordered by index
+    assert seen["path"] == "/v1/embeddings"
+    assert seen["body"]["model"] == "text-embedding-3-small"
+    assert seen["body"]["input"] == ["uno", "dos"]
+    assert seen["auth"] == "Bearer test"
+
+
+def test_api_llm_gets_the_grounding_prompt_and_its_answer_is_cited(rag):
+    seen = {}
+
+    def handler(request):
+        body = json.loads(request.content)
+        seen.update(path=request.url.path, body=body)
+        return hx.Response(200, json={
+            "id": "c1", "object": "chat.completion", "created": 0, "model": body["model"],
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": "El Malbec Reserva 2021 sale ARS 18.500 [1]."}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
+        })
+
+    llm = ApiLLM("", "", "gpt-4o-mini", client=fake_openai(handler))
+    ans = Rag(rag.settings, embedder=rag.embedder, llm=llm).answer("¿Cuánto sale el Malbec Reserva 2021?")
+
+    assert seen["path"] == "/v1/chat/completions"
+    system, user = seen["body"]["messages"]
+    assert system["role"] == "system" and NO_SE in system["content"] and "rioplatense" in system["content"]
+    assert "[1] (catalogo_vinos.md › Malbec Reserva 2021)" in user["content"]
+    assert seen["body"]["temperature"] == 0
+    assert ans.resolved and ans.text == "El Malbec Reserva 2021 sale ARS 18.500."
+    assert ans.sources == ["catalogo_vinos.md › Malbec Reserva 2021"]
+
+
+def test_missing_api_key_gives_a_clear_error():
+    with pytest.raises(RuntimeError, match="OFFLINE=1"):
+        ApiEmbedder("https://api.openai.com/v1", "", "text-embedding-3-small")
+    with pytest.raises(RuntimeError, match="OFFLINE=1"):
+        ApiLLM("https://api.openai.com/v1", "", "gpt-4o-mini")
+
+
+# --- no invented prices / products -------------------------------------------
+
+@pytest.mark.parametrize("question", ["¿Cuánto sale el Syrah Reserva?", "¿Cuánto sale el Merlot?",
+                                      "¿Cuánto sale la cata de quesos?"])
+def test_products_not_in_the_catalogue_get_no_price(rag, question):
+    ans = rag.answer(question)
+    assert not ans.resolved, f"answered {ans.text!r} from {ans.sources}"
+
+
+def test_real_product_with_shared_words_is_still_answered(rag):
+    ans = rag.answer("¿Tienen Pinot Noir?")
+    assert ans.resolved and "Pinot Noir" in ans.text
+
+
+# --- error handling and intents ----------------------------------------------
+
+def test_api_failure_still_replies(settings, rag):
+    def boom(q, hits):
+        raise ConnectionError("API down")
+
+    eng = Engine(settings, Rag(settings, embedder=rag.embedder, llm=boom), Store(settings.db_path))
+    reply = eng.handle("telegram", "1", "¿Cuánto sale el Malbec Reserva 2021?")
+    assert reply.intent == "error"
+    assert "problema técnico" in reply.text
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("quiero reservar", True),
+    ("Quisiera hacer una reserva para el sábado", True),
+    ("¿Me hacés una reserva para 4?", True),
+    ("¿Necesito reserva para la visita?", False),
+    ("¿Cómo cancelo una reserva?", False),
+    ("¿Cuál es la política de reservas?", False),
+])
+def test_wants_booking(text, expected):
+    assert intents.wants_booking(text) is expected
+
+
+def test_offline_ignores_min_score_from_env(monkeypatch):
+    monkeypatch.setenv("OFFLINE", "1")
+    monkeypatch.setenv("MIN_SCORE", "0.30")
+    s = Settings.from_env()
+    assert s.embed_model == "hash" and s.min_score == 0.15

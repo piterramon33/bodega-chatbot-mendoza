@@ -57,7 +57,8 @@ Consola ──┘   intercambiable                   └─ RAG: embeddings API 
 
 ## Inicio rápido (Windows / PowerShell)
 
-Requiere Python 3.11 o superior.
+Requiere Python 3.11 o superior. Si la carpeta está dentro de OneDrive, creá el entorno virtual
+fuera de ella (por ejemplo `py -3.13 -m venv $HOME\.venvs\bodega`): la sincronización lo traba.
 
 ```powershell
 py -3.13 -m venv .venv

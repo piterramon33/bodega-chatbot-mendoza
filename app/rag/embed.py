@@ -41,17 +41,19 @@ class HashEmbedder:
 
 
 class ApiEmbedder:
-    def __init__(self, base_url: str, api_key: str, model: str, batch: int = 96):
-        if not api_key:
-            raise RuntimeError(
-                "Falta EMBED_API_KEY / LLM_API_KEY en .env. Para probar sin claves usá OFFLINE=1."
-            )
-        from openai import OpenAI
+    def __init__(self, base_url: str, api_key: str, model: str, batch: int = 96, client=None):
+        if client is None:
+            if not api_key:
+                raise RuntimeError(
+                    "Falta EMBED_API_KEY / LLM_API_KEY en .env. Para probar sin claves usá OFFLINE=1."
+                )
+            from openai import OpenAI
 
+            client = OpenAI(base_url=base_url, api_key=api_key)
         self.name = model
         self._model = model
         self._batch = batch
-        self._client = OpenAI(base_url=base_url, api_key=api_key)
+        self._client = client  # injectable for tests
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []

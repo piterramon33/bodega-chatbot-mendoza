@@ -32,12 +32,14 @@ def build_context(hits: list[Hit]) -> str:
 class ApiLLM:
     """Any OpenAI-compatible chat completions endpoint."""
 
-    def __init__(self, base_url: str, api_key: str, model: str):
-        if not api_key:
-            raise RuntimeError("Falta LLM_API_KEY en .env. Para probar sin claves usá OFFLINE=1.")
-        from openai import OpenAI
+    def __init__(self, base_url: str, api_key: str, model: str, client=None):
+        if client is None:
+            if not api_key:
+                raise RuntimeError("Falta LLM_API_KEY en .env. Para probar sin claves usá OFFLINE=1.")
+            from openai import OpenAI
 
-        self._client = OpenAI(base_url=base_url, api_key=api_key)
+            client = OpenAI(base_url=base_url, api_key=api_key)
+        self._client = client  # injectable for tests
         self._model = model
 
     def __call__(self, question: str, hits: list[Hit]) -> str:
@@ -53,15 +55,38 @@ class ApiLLM:
         return (resp.choices[0].message.content or "").strip()
 
 
+# Question words that say *what kind* of answer is wanted, not *what about*.
+GENERIC = {"cuanto", "cuanta", "cuantos", "cuantas", "precio", "horario", "info", "informacion", "consulta"}
+
+
 class OfflineLLM:
     """No-LLM stand-in: returns the line of the context that best overlaps the question.
 
-    It copies text instead of reasoning, so it never invents anything, but it is
-    only good enough for tests and key-less demos.
+    It copies text instead of reasoning, so it is only good enough for tests and
+    key-less demos. To avoid quoting the wrong fact (asked for a Syrah, answers
+    with the Chardonnay's price), a question with a meaningful word that appears
+    nowhere in the documents gets NO_SE: the docs cannot be talking about it.
     """
+
+    def __init__(self, docs_dir=None):
+        self._docs_dir = docs_dir
+        self._vocab: set[str] | None = None
+
+    def _vocabulary(self) -> set[str] | None:
+        if self._vocab is None and self._docs_dir is not None:
+            from .chunk import chunk
+            from .load import load
+
+            self._vocab = set()
+            for c in chunk(load(self._docs_dir)):
+                self._vocab |= set(tokens(c.embed_text))
+        return self._vocab
 
     def __call__(self, question: str, hits: list[Hit]) -> str:
         q = set(tokens(question))
+        vocab = self._vocabulary()
+        if vocab is not None and any(len(w) >= 4 and w not in GENERIC and w not in vocab for w in q):
+            return NO_SE
         best, best_score, best_n = "", 0, 1
         for n, h in enumerate(hits, 1):
             for line in re.split(r"\n+|(?<=[.!?])\s+", h.chunk.text):
@@ -76,5 +101,5 @@ class OfflineLLM:
 
 def make_llm(settings) -> AnswerModel:
     if settings.offline:
-        return OfflineLLM()
+        return OfflineLLM(settings.docs_dir)
     return ApiLLM(settings.llm_base_url, settings.llm_api_key, settings.llm_model)
