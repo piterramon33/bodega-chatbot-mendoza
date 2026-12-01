@@ -38,6 +38,7 @@ def test_api_embedder_uses_the_embeddings_endpoint():
     assert seen["path"] == "/v1/embeddings"
     assert seen["body"]["model"] == "text-embedding-3-small"
     assert seen["body"]["input"] == ["uno", "dos"]
+    assert seen["body"]["encoding_format"] == "float"
     assert seen["auth"] == "Bearer test"
 
 
@@ -62,8 +63,34 @@ def test_api_llm_gets_the_grounding_prompt_and_its_answer_is_cited(rag):
     assert system["role"] == "system" and NO_SE in system["content"] and "rioplatense" in system["content"]
     assert "[1] (catalogo_vinos.md › Malbec Reserva 2021)" in user["content"]
     assert seen["body"]["temperature"] == 0
+    assert seen["body"]["max_tokens"] == 1024
+    assert "reasoning_effort" not in seen["body"]  # only sent when configured
     assert ans.resolved and ans.text == "El Malbec Reserva 2021 sale ARS 18.500."
     assert ans.sources == ["catalogo_vinos.md › Malbec Reserva 2021"]
+
+
+def _chat_response(content):
+    def handler(request):
+        body = json.loads(request.content)
+        handler.body = body
+        return hx.Response(200, json={
+            "id": "c1", "object": "chat.completion", "created": 0, "model": body["model"],
+            "choices": [{"index": 0, "finish_reason": "length", "message": {"role": "assistant", "content": content}}],
+        })
+    return handler
+
+
+def test_reasoning_effort_is_forwarded_for_thinking_models(rag):
+    handler = _chat_response("Sale ARS 18.500 [1].")
+    llm = ApiLLM("", "", "gemini-3.8-flash", client=fake_openai(handler), reasoning_effort="low")
+    llm("¿Cuánto sale el Malbec Reserva 2021?", rag.search("¿Cuánto sale el Malbec Reserva 2021?"))
+    assert handler.body["reasoning_effort"] == "low"
+
+
+def test_empty_answer_from_a_thinking_model_is_unresolved(rag):
+    """If the model spends the whole budget thinking, content comes back empty: no answer, no invention."""
+    llm = ApiLLM("", "", "gemini-3.8-flash", client=fake_openai(_chat_response(None)))
+    assert not Rag(rag.settings, embedder=rag.embedder, llm=llm).answer("¿Cuánto sale el Malbec Reserva 2021?").resolved
 
 
 def test_missing_api_key_gives_a_clear_error():

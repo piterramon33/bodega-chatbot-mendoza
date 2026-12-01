@@ -58,7 +58,10 @@ class ApiEmbedder:
     def embed(self, texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []
         for i in range(0, len(texts), self._batch):
-            resp = self._client.embeddings.create(model=self._model, input=texts[i : i + self._batch])
+            # explicit "float": not every OpenAI-compatible provider supports the SDK's base64 default
+            resp = self._client.embeddings.create(
+                model=self._model, input=texts[i : i + self._batch], encoding_format="float"
+            )
             out.extend(d.embedding for d in sorted(resp.data, key=lambda d: d.index))
         return out
 

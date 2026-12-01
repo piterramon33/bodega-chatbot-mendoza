@@ -32,7 +32,8 @@ def build_context(hits: list[Hit]) -> str:
 class ApiLLM:
     """Any OpenAI-compatible chat completions endpoint."""
 
-    def __init__(self, base_url: str, api_key: str, model: str, client=None):
+    def __init__(self, base_url: str, api_key: str, model: str, client=None,
+                 max_tokens: int = 1024, reasoning_effort: str = ""):
         if client is None:
             if not api_key:
                 raise RuntimeError("Falta LLM_API_KEY en .env. Para probar sin claves usá OFFLINE=1.")
@@ -41,17 +42,22 @@ class ApiLLM:
             client = OpenAI(base_url=base_url, api_key=api_key)
         self._client = client  # injectable for tests
         self._model = model
+        self._max_tokens = max_tokens
+        self._reasoning_effort = reasoning_effort
 
     def __call__(self, question: str, hits: list[Hit]) -> str:
+        extra = {"reasoning_effort": self._reasoning_effort} if self._reasoning_effort else {}
         resp = self._client.chat.completions.create(
             model=self._model,
             temperature=0,
-            max_tokens=300,
+            max_tokens=self._max_tokens,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Contexto:\n{build_context(hits)}\n\nPregunta: {question}"},
             ],
+            **extra,
         )
+        # an empty answer (e.g. the model spent the budget thinking) has no citation -> unresolved
         return (resp.choices[0].message.content or "").strip()
 
 
@@ -102,4 +108,5 @@ class OfflineLLM:
 def make_llm(settings) -> AnswerModel:
     if settings.offline:
         return OfflineLLM(settings.docs_dir)
-    return ApiLLM(settings.llm_base_url, settings.llm_api_key, settings.llm_model)
+    return ApiLLM(settings.llm_base_url, settings.llm_api_key, settings.llm_model,
+                  max_tokens=settings.llm_max_tokens, reasoning_effort=settings.llm_reasoning_effort)
