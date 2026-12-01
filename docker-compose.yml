@@ -1,0 +1,22 @@
+services:
+  bot:
+    build: .
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - bot-data:/app/data   # SQLite + vector index survive restarts
+    restart: unless-stopped
+
+  # Optional: a public HTTPS URL for the webhooks during development.
+  #   docker compose --profile tunnel up
+  # The URL (https://<random>.trycloudflare.com) is printed in the "tunnel" logs.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://bot:8000
+    depends_on:
+      - bot
+    profiles: ["tunnel"]
+
+volumes:
+  bot-data:
