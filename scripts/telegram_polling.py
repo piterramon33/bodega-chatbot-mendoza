@@ -17,6 +17,9 @@ from app.services import build_engine, build_notifier, build_telegram  # noqa: E
 
 
 def main() -> None:
+    import logging
+
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     s = get_settings()
     tg = build_telegram(s)
     if tg is None:
@@ -33,14 +36,21 @@ def main() -> None:
                 params["offset"] = offset
             updates = tg.call("getUpdates", **params)["result"]
         except httpx.HTTPError as e:
-            print("telegram error, retrying in 5 s:", e)
+            # httpx puts the request URL (which contains the bot token) in the message
+            print("telegram error, retrying in 5 s:", str(e).replace(tg.token, "<token>"), flush=True)
             time.sleep(5)
             continue
         for update in updates:
             offset = update["update_id"] + 1
             for msg in tg.parse(update):
+                t = time.time()
                 reply = engine.handle(msg.channel, msg.user_id, msg.text)
-                tg.send_sync(msg.chat_id, reply.text)
+                try:
+                    tg.send_sync(msg.chat_id, reply.text)
+                except httpx.HTTPError as e:
+                    print("could not send the reply:", str(e).replace(tg.token, "<token>"), flush=True)
+                print(f"[{time.time() - t:.1f}s] intent={reply.intent} handoff={reply.handoff} "
+                      f"booking={reply.booking_id} sources={list(reply.sources)}", flush=True)
 
 
 if __name__ == "__main__":
