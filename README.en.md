@@ -67,6 +67,38 @@ python scripts\ingest.py
 python scripts\chat.py
 ```
 
+## With Google Gemini
+
+Gemini exposes an OpenAI-compatible endpoint, so no code changes are needed: the `.env` is
+enough. Get a key from [Google AI Studio](https://aistudio.google.com/apikey). This is the
+configuration the bot was tested end to end with:
+
+```ini
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+LLM_API_KEY=<your Google AI Studio key>
+LLM_MODEL=gemini-3.5-flash-lite
+LLM_REASONING_EFFORT=low
+LLM_MAX_TOKENS=1024
+LLM_FALLBACK_MODELS=gemini-flash-lite-latest,gemini-3.8-flash
+EMBED_MODEL=gemini-embedding-2
+MIN_SCORE=0.54
+```
+
+What the tests showed:
+
+- **A light primary model.** `gemini-3.5-flash-lite` answered in about 2–3 s on a good
+  connection. Larger models returned 503 (overloaded), 429 (out of quota) or were too slow.
+- **Fallback models.** On 429, 500, 502, 503, 504, a timeout or a connection error, the bot
+  tries the next model in `LLM_FALLBACK_MODELS`. Without fallbacks, those errors end in the
+  "technical problem" message.
+- **Low reasoning.** Gemini models think before answering, which uses up tokens. With
+  `LLM_REASONING_EFFORT=low` and `LLM_MAX_TOKENS=1024` answers are not cut off.
+- **`MIN_SCORE=0.54`.** With `gemini-embedding-2`, questions the documents answer scored 0.55–0.78
+  and off-topic ones (the capital of France, the World Cup) 0.52–0.53. The margin is narrow: if
+  you add documents, recalibrate with `scripts/search.py`.
+- **Automatic re-indexing.** When `EMBED_MODEL` changes, the index is rebuilt on the next start,
+  because one model's vectors are useless to another.
+
 ## Telegram
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and put the token in `TELEGRAM_BOT_TOKEN`.
@@ -130,7 +162,9 @@ They run offline, with no keys and no network, and cover four areas:
 
 - Single-turn RAG: follow-ups like "and the 2020 one?" are not resolved from history.
 - Intents are rule-based: they are predictable, but they don't cover every phrasing.
-- `MIN_SCORE=0.30` is a starting point that **has not been calibrated with real embeddings**. Use `scripts/search.py` to tune it.
+- `MIN_SCORE` depends on the embedding model. It was measured at `0.54` for `gemini-embedding-2`;
+  the default `0.30` for `text-embedding-3-small` **has not been calibrated**. Use
+  `scripts/search.py` to tune it.
 - Booking requests store a name and phone number in plain text. That is fine for fictional data;
   real data would need encrypted columns and a retention policy.
 - `/chat` is unauthenticated; disable or protect it in a real deployment.

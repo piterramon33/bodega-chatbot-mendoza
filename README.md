@@ -92,6 +92,39 @@ python scripts\chat.py
 
 En el simulador: `/reservas` lista las solicitudes pendientes, `/derivaciones` las derivaciones, `/salir` sale.
 
+## Con Google Gemini
+
+Gemini tiene un endpoint compatible con OpenAI, así que no hace falta tocar código: alcanza con
+el `.env`. La clave se saca en [Google AI Studio](https://aistudio.google.com/apikey). Esta es la
+configuración con la que se probó el bot de punta a punta:
+
+```ini
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+LLM_API_KEY=<tu clave de Google AI Studio>
+LLM_MODEL=gemini-3.5-flash-lite
+LLM_REASONING_EFFORT=low
+LLM_MAX_TOKENS=1024
+LLM_FALLBACK_MODELS=gemini-flash-lite-latest,gemini-3.8-flash
+EMBED_MODEL=gemini-embedding-2
+MIN_SCORE=0.54
+```
+
+Lo que se aprendió en las pruebas:
+
+- **Modelo principal liviano.** `gemini-3.5-flash-lite` respondió en unos 2–3 s con buena
+  conexión. Los modelos más grandes devolvían 503 (saturados), 429 (sin cuota) o tardaban
+  demasiado.
+- **Modelos de respaldo.** Si el principal da 429, 500, 502, 503, 504, timeout o error de
+  conexión, el bot prueba el siguiente de `LLM_FALLBACK_MODELS`. Sin respaldo, esos errores
+  terminan en el mensaje de «problema técnico».
+- **Razonamiento bajo.** Los modelos de Gemini «piensan» antes de responder y eso consume
+  tokens. Con `LLM_REASONING_EFFORT=low` y `LLM_MAX_TOKENS=1024` la respuesta no se corta.
+- **`MIN_SCORE=0.54`.** Con `gemini-embedding-2`, las preguntas que los documentos responden
+  sacaron entre 0.55 y 0.78; las que no (capital de Francia, el mundial), entre 0.52 y 0.53. El
+  margen es chico: si agregás documentos, volvé a calibrar (ver más abajo).
+- **Reindexado automático.** Al cambiar `EMBED_MODEL`, el índice se rearma solo en el próximo
+  arranque, porque los vectores de un modelo no sirven para otro.
+
 ## Telegram
 
 1. Hablale a [@BotFather](https://t.me/BotFather), creá un bot con `/newbot` y copiá el token en `TELEGRAM_BOT_TOKEN`.
@@ -209,9 +242,10 @@ Corren sin claves ni red (embedder por hash y selector de frases):
 
 ## Calibrar `MIN_SCORE`
 
-El umbral depende del modelo de embeddings. `0.30` es un punto de partida para
-`text-embedding-3-small` y **no está calibrado con claves reales**. Probá preguntas que los
-documentos sí responden y otras que no, y elegí un valor entre los dos grupos:
+El umbral depende del modelo de embeddings. Para `gemini-embedding-2` se midió `0.54` (ver la
+sección de Gemini). `0.30` es solo un punto de partida para `text-embedding-3-small` y **no se
+calibró con claves reales**. Probá preguntas que los documentos sí responden y otras que no, y
+elegí un valor entre los dos grupos:
 
 ```powershell
 python scripts\search.py "¿Cuánto sale el Malbec Reserva?"
