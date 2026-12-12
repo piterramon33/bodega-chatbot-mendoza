@@ -24,6 +24,7 @@ redibujarla desde la transcripción guardada.
 | Responde **solo con los documentos** | RAG: busca los fragmentos más parecidos, el LLM tiene que citar `[n]` cada dato. Una respuesta sin cita válida se descarta. |
 | Si no está, **lo dice y ofrece una persona** | Dos capas: si ningún fragmento supera `MIN_SCORE` no se llama al LLM; si el LLM responde `NO_SE`, tampoco se inventa nada. |
 | **No inventa precios, stock ni disponibilidad** | Regla explícita en el prompt + los documentos dicen que el stock se confirma en la tienda. |
+| **Entiende seguimientos** («¿y el Chardonnay?», «¿y cuánto dura?») | Antes de buscar, el LLM reescribe la pregunta con la anterior («¿Cuánto sale el Chardonnay?») ([`followup.py`](app/rag/followup.py)). La respuesta se sigue armando solo con los documentos. |
 | **Reservas**: nombre, fecha, personas, teléfono | Máquina de estados sin LLM ([`booking.py`](app/bot/booking.py)): valida cada dato, resume, pide confirmación y guarda una solicitud `pendiente`. Nunca confirma. |
 | **Deriva a una persona** | Cuando el usuario lo pide, después de **2 respuestas seguidas sin resolver**, o con grupos de más de 12 personas. Queda registrada y, opcionalmente, avisa a un chat de Telegram del equipo. |
 | Tono **rioplatense y corto** | Prompt + mensajes fijos en [`prompts.py`](app/bot/prompts.py). |
@@ -202,6 +203,9 @@ La base SQLite y el índice viven en el volumen `bot-data`. Al arrancar, si el �
 ## Datos y privacidad
 
 - Tablas: `conversations`, `messages`, `booking_requests` (`status = 'pendiente'`) y `handoffs`.
+- Para entender seguimientos, `conversations` guarda **solo la última pregunta** durante
+  `FOLLOWUP_MINUTES` (30 por defecto; `0` la apaga). Nunca guarda ahí las respuestas del bot ni
+  los datos de la reserva, y un saludo, una derivación o una reserva la borran.
 - El ID de Telegram o el número de WhatsApp se guarda como `HMAC-SHA256(USER_ID_SECRET, "canal:id")`.
   Un SHA-256 simple se podría revertir probando todos los IDs posibles; con la clave secreta, no.
   Cambiá `USER_ID_SECRET` en `.env`.
@@ -225,6 +229,10 @@ Corren sin claves ni red (embedder por hash y selector de frases):
   del flujo, las preguntas en el medio de la reserva y los grupos grandes.
 - [`test_handoff_and_privacy.py`](tests/test_handoff_and_privacy.py): derivación por pedido y tras
   2 respuestas sin resolver, y que el ID crudo nunca llegue a la base.
+- [`test_followups.py`](tests/test_followups.py): qué mensajes cuentan como seguimiento, que se
+  reescriban con la pregunta anterior (y en cadena), que la memoria venza, se borre con un saludo,
+  una derivación o una reserva, no se mezcle entre usuarios, y que si la reescritura falla se use
+  la pregunta tal cual.
 - [`test_channels.py`](tests/test_channels.py): webhooks de Telegram y WhatsApp, con secreto y
   firma correctos e incorrectos.
 - [`test_api_and_guards.py`](tests/test_api_and_guards.py): el camino con API se ejerce con el SDK
@@ -262,7 +270,9 @@ tests/
 
 ## Limitaciones conocidas
 
-- Cada pregunta se responde sola: no usa el historial para seguimientos como «¿y el de 2020?».
+- La memoria es corta: solo la última pregunta. Las preguntas que se hacen en medio de una reserva
+  se responden solas, y en modo offline no hay memoria (no hay LLM que reescriba).
+- Reescribir un seguimiento es una llamada más al LLM: esas respuestas tardan 1–2 s más.
 - Las intenciones (reservar, hablar con una persona, sí/no) se detectan con reglas: son
   predecibles, pero no entienden cualquier forma de decirlo.
 - El modo offline es léxico: sirve para tests y demos, no para producción.

@@ -9,12 +9,18 @@ Routing order for each message:
   6. thanks
   7. anything else                            -> RAG over /docs
      (after MAX_UNRESOLVED answers in a row without an answer -> handoff)
+
+Short-term memory: the last question searched (already made standalone) is kept in the
+conversation state for FOLLOWUP_MINUTES, so "¿y el Chardonnay?" after a Malbec price is
+rewritten before retrieval (see app/rag/followup.py). Only that question is kept, never the
+bot's replies or booking data. A greeting, a handoff or a booking flow starts from scratch,
+and side questions asked in the middle of a booking are answered on their own.
 """
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 
 from app.rag.retriever import Rag, RagAnswer
@@ -34,6 +40,11 @@ class Reply:
     handoff: bool = False
     booking_id: int | None = None
     sources: tuple[str, ...] = ()
+    query: str = ""  # what was searched, when it differs from the message (a rewritten follow-up)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class Engine:
@@ -44,12 +55,14 @@ class Engine:
         store: Store,
         today: Callable[[], date] = date.today,
         notifier: Notifier | None = None,
+        now: Callable[[], datetime] = _utc_now,
     ):
         self.settings = settings
         self.rag = rag
         self.store = store
         self.today = today
         self.notifier = notifier
+        self.now = now
 
     # --- entry point ----------------------------------------------------
     def handle(self, channel: str, user_id: str | int, text: str) -> Reply:
@@ -91,15 +104,30 @@ class Engine:
 
     # --- RAG answers and handoff ----------------------------------------
     def _answer(self, conv: Conversation, text: str) -> Reply:
-        ans = self.rag.answer(text)
+        ans = self.rag.answer(text, previous=self._previous_question(conv))
+        query = ans.query if ans.query != text else ""
+        # Remember it even when unresolved: "¿Tienen Syrah?" -> "¿y Malbec?" is still a follow-up.
+        conv.state["last_q"] = ans.query or text
+        conv.state["last_q_at"] = self.now().isoformat(timespec="seconds")
         if ans.resolved:
             conv.unresolved = 0
-            return Reply(self._with_sources(ans), "consulta", sources=tuple(ans.sources))
+            return Reply(self._with_sources(ans), "consulta", sources=tuple(ans.sources), query=query)
         conv.unresolved += 1
         if conv.unresolved >= self.settings.max_unresolved:
             return self._handoff(conv, "sin_resolver", text, P.HANDOFF_UNRESOLVED)
         conv.state["offered_handoff"] = True
-        return Reply(P.NOT_FOUND, "sin_respuesta")
+        return Reply(P.NOT_FOUND, "sin_respuesta", query=query)
+
+    def _previous_question(self, conv: Conversation) -> str | None:
+        """The last question searched, if it was recent enough to be followed up on."""
+        prev, at = conv.state.get("last_q"), conv.state.get("last_q_at")
+        if not prev or not at or self.settings.followup_minutes <= 0:
+            return None
+        try:
+            age = self.now() - datetime.fromisoformat(at)
+        except (TypeError, ValueError):
+            return None
+        return prev if age <= timedelta(minutes=self.settings.followup_minutes) else None
 
     @staticmethod
     def _with_sources(ans: RagAnswer) -> str:
@@ -187,7 +215,9 @@ class Engine:
         """Invalid input: answer it if it was a side question, then ask again."""
         resume = P.RESUME.format(ask=P.ASK[step])
         if intents.looks_like_question(text):
-            ans = self.rag.answer(text)  # side questions do not count towards the handoff limit
+            # side questions are answered on their own (no follow-up memory) and do not
+            # count towards the handoff limit
+            ans = self.rag.answer(text)
             body = self._with_sources(ans) if ans.resolved else P.NOT_FOUND_IN_FLOW
             return Reply(body + resume, "consulta_en_reserva", sources=tuple(ans.sources))
         hint = P.INVALID[error]

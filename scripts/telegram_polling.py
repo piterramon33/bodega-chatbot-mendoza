@@ -49,8 +49,9 @@ def main() -> None:
                     tg.send_sync(msg.chat_id, reply.text)
                 except httpx.HTTPError as e:
                     print("could not send the reply:", str(e).replace(tg.token, "<token>"), flush=True)
+                rewritten = f" query={reply.query!r}" if reply.query else ""
                 print(f"[{time.time() - t:.1f}s] intent={reply.intent} handoff={reply.handoff} "
-                      f"booking={reply.booking_id} sources={list(reply.sources)}", flush=True)
+                      f"booking={reply.booking_id} sources={list(reply.sources)}{rewritten}", flush=True)
 
 
 if __name__ == "__main__":

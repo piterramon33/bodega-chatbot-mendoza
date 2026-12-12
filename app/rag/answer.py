@@ -52,13 +52,21 @@ class ApiLLM:
         self._reasoning_effort = reasoning_effort
 
     def __call__(self, question: str, hits: list[Hit]) -> str:
+        return self._complete([
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": f"Contexto:\n{build_context(hits)}\n\nPregunta: {question}"},
+        ])
+
+    def rewrite(self, question: str, previous: str) -> str:
+        """Follow-up -> standalone question (see followup.py). Same models and fallbacks."""
+        from .followup import rewrite_messages
+
+        return self._complete(rewrite_messages(question, previous))
+
+    def _complete(self, messages: list[dict]) -> str:
         import openai
 
         extra = {"reasoning_effort": self._reasoning_effort} if self._reasoning_effort else {}
-        messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": f"Contexto:\n{build_context(hits)}\n\nPregunta: {question}"},
-        ]
         last_error: Exception | None = None
         for model in self._models:
             try:

@@ -56,6 +56,7 @@ class Settings:
     # Conversation rules
     max_unresolved: int = 2  # unanswered replies in a row before handing off to a person
     max_group: int = 12  # larger groups are coordinated by a person (see politica_reservas.md)
+    followup_minutes: int = 30  # how long the last question is kept for follow-ups; 0 = no memory
 
     # Storage and privacy
     db_path: Path = ROOT / "data" / "bodega.db"
@@ -97,6 +98,7 @@ class Settings:
             min_score=0.15 if offline else float(_env("MIN_SCORE", str(cls.min_score))),
             max_unresolved=int(_env("MAX_UNRESOLVED", str(cls.max_unresolved))),
             max_group=int(_env("MAX_GROUP", str(cls.max_group))),
+            followup_minutes=int(_env("FOLLOWUP_MINUTES", str(cls.followup_minutes))),
             db_path=Path(_env("DB_PATH", str(cls.db_path))),
             user_id_secret=_env("USER_ID_SECRET", cls.user_id_secret),
             telegram_bot_token=_env("TELEGRAM_BOT_TOKEN"),

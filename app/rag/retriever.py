@@ -1,16 +1,19 @@
 """The RAG pipeline: load -> chunk -> embed -> index -> search -> answer (with citations)."""
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 
 from .answer import NO_SE, AnswerModel, make_llm
 from .chunk import chunk
 from .embed import Embedder, make_embedder
+from .followup import Rewriter, clean_rewrite, looks_like_followup
 from .index import Hit, VectorIndex
 from .load import load
 
 CITATION = re.compile(r"\s*\[(\d+)\]")
+log = logging.getLogger("bodega")
 
 
 @dataclass
@@ -21,13 +24,18 @@ class RagAnswer:
     files: list[str] = field(default_factory=list)  # cited file names, in order
     raw: str = ""  # model output with [n] markers
     hits: list[Hit] = field(default_factory=list)
+    query: str = ""  # what was searched: the question, or its standalone rewrite
 
 
 class Rag:
-    def __init__(self, settings, embedder: Embedder | None = None, llm: AnswerModel | None = None):
+    def __init__(self, settings, embedder: Embedder | None = None, llm: AnswerModel | None = None,
+                 rewriter: Rewriter | None = None):
         self.settings = settings
         self.embedder = embedder or make_embedder(settings)
         self.llm = llm or make_llm(settings)
+        # Follow-ups are rewritten by the LLM when it can (ApiLLM.rewrite). The offline
+        # sentence picker cannot, so offline every question is answered on its own.
+        self.rewriter = rewriter or getattr(self.llm, "rewrite", None)
         self.index = VectorIndex(settings.index_dir, settings.collection)
 
     # --- indexing -------------------------------------------------------
@@ -58,17 +66,31 @@ class Rag:
             return []
         return hits
 
-    def answer(self, question: str) -> RagAnswer:
-        hits = self.search(question)
+    def standalone(self, question: str, previous: str | None) -> str:
+        """The question to search for: a follow-up of `previous` is rewritten to stand alone.
+
+        Never raises: if the rewrite fails or looks wrong, the original question is used.
+        """
+        if not previous or self.rewriter is None or not looks_like_followup(question):
+            return question
+        try:
+            return clean_rewrite(self.rewriter(question, previous), question)
+        except Exception:  # API down: answer the question as it came rather than fail
+            log.warning("follow-up rewrite failed, using the question as is", exc_info=True)
+            return question
+
+    def answer(self, question: str, previous: str | None = None) -> RagAnswer:
+        query = self.standalone(question, previous)
+        hits = self.search(query)
         if not hits:  # nothing relevant enough: refuse without spending tokens
-            return RagAnswer("", resolved=False)
-        raw = self.llm(question, hits)
+            return RagAnswer("", resolved=False, query=query)
+        raw = self.llm(query, hits)
         cited = [int(n) for n in CITATION.findall(raw)]
         valid = [n for n in dict.fromkeys(cited) if 1 <= n <= len(hits)]
         # An answer with no valid citation is treated as unsupported, not shown to the user.
         if raw.strip().upper().startswith(NO_SE) or not valid:
-            return RagAnswer("", resolved=False, raw=raw, hits=hits)
+            return RagAnswer("", resolved=False, raw=raw, hits=hits, query=query)
         sources = list(dict.fromkeys(hits[n - 1].chunk.label for n in valid))
         files = list(dict.fromkeys(hits[n - 1].chunk.source for n in valid))
         text = CITATION.sub("", raw).strip()
-        return RagAnswer(text, True, sources, files, raw, hits)
+        return RagAnswer(text, True, sources, files, raw, hits, query)

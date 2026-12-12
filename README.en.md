@@ -25,6 +25,7 @@ saved transcript.
 | Answers **only from the documents** | RAG: retrieve the closest chunks; the LLM must cite `[n]` after every fact. An answer without a valid citation is discarded. |
 | If the answer isn't there, **it says so and offers a person** | Two layers: no chunk above `MIN_SCORE` → no LLM call; the LLM replies `NO_SE` → nothing is invented. |
 | **Never invents prices, stock or availability** | Explicit prompt rule; the documents say stock is confirmed at the shop. |
+| **Understands follow-ups** ("¿y el Chardonnay?", "¿y cuánto dura?") | Before retrieval, the LLM rewrites the message using the previous question ("¿Cuánto sale el Chardonnay?"), see [`followup.py`](app/rag/followup.py). The answer is still built from the documents only. |
 | **Bookings**: name, date, party size, phone | A state machine with no LLM ([`booking.py`](app/bot/booking.py)). It validates each field, shows a summary, asks for confirmation and stores a **pending** request. It never confirms a booking. |
 | **Hands off to a person** | When the user asks, after **2 unresolved answers in a row**, or for groups over 12. The handoff is logged and can alert a staff Telegram chat. |
 | **Privacy** | User IDs are stored in SQLite as an HMAC-SHA256 keyed with a secret, never in clear text. |
@@ -165,11 +166,17 @@ They run offline, with no keys and no network, and cover four areas:
 - retrieval cites the right document and section;
 - out-of-scope questions get no answer;
 - the booking flow, including every invalid-input case;
-- handoff rules, user-ID hashing, and webhook secret and signature checks.
+- handoff rules, user-ID hashing, and webhook secret and signature checks;
+- follow-ups: which messages count as one, rewriting with the previous question (also chained),
+  memory expiry and reset, no sharing between users, and falling back to the raw question when
+  the rewrite fails.
 
 ## Known limitations
 
-- Single-turn RAG: follow-ups like "and the 2020 one?" are not resolved from history.
+- Short memory: only the last question is kept, for `FOLLOWUP_MINUTES` (30; `0` turns it off).
+  Bot replies and booking data are never kept for this. Side questions during a booking are
+  answered on their own, and offline mode has no memory (there is no LLM to rewrite).
+- Rewriting a follow-up is one more LLM call, so those replies take 1–2 s longer.
 - Intents are rule-based: they are predictable, but they don't cover every phrasing.
 - `MIN_SCORE` depends on the embedding model. It was measured at `0.54` for `gemini-embedding-2`;
   the default `0.30` for `text-embedding-3-small` **has not been calibrated**. Use
