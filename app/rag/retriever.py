@@ -13,7 +13,17 @@ from .index import Hit, VectorIndex
 from .load import load
 
 CITATION = re.compile(r"\s*\[(\d+)\]")
+# "¡Hola! Sí, hay wifi…" in the middle of a chat: the bot already greeted (prompts.WELCOME).
+# Only a short greeting up to its first punctuation mark is removed, never the answer itself.
+GREETING = re.compile(r"^\s*¡?\s*(hola|buenas|buen d[ií]a)\b[^!.,?\n]{0,15}[!.,]\s*", re.IGNORECASE)
 log = logging.getLogger("bodega")
+
+
+def strip_greeting(text: str) -> str:
+    rest = GREETING.sub("", text, count=1)
+    if not rest or rest == text:
+        return text
+    return rest[0].upper() + rest[1:]
 
 
 @dataclass
@@ -92,5 +102,5 @@ class Rag:
             return RagAnswer("", resolved=False, raw=raw, hits=hits, query=query)
         sources = list(dict.fromkeys(hits[n - 1].chunk.label for n in valid))
         files = list(dict.fromkeys(hits[n - 1].chunk.source for n in valid))
-        text = CITATION.sub("", raw).strip()
+        text = strip_greeting(CITATION.sub("", raw).strip())
         return RagAnswer(text, True, sources, files, raw, hits, query)

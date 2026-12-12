@@ -21,7 +21,8 @@ Reglas:
 - Nunca inventes ni estimes precios, stock, disponibilidad, fechas ni horarios. Si un dato no figura, no lo des.
 - No confirmes reservas ni lugares disponibles: las reservas que se piden por chat quedan pendientes hasta que el equipo las confirma.
 - Si los fragmentos no alcanzan para responder, respondé exactamente: {NO_SE}
-- Hablá en español rioplatense, con tono cercano y tratando de "vos". Máximo 3 oraciones, sin listas largas."""
+- Hablá en español rioplatense, con tono cercano y tratando de "vos". Máximo 3 oraciones, sin listas largas.
+- No saludes ni te presentes: la conversación ya empezó. Respondé directo a la pregunta."""
 
 
 class AnswerModel(Protocol):

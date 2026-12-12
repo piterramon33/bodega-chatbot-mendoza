@@ -61,6 +61,20 @@ def test_no_se_sentinel_is_not_resolved(rag: Rag):
     assert not refuses.answer("¿Cuánto sale el Malbec Reserva 2021?").resolved
 
 
+@pytest.mark.parametrize("raw,expected", [
+    ("¡Hola! Sí, hay wifi gratuito [1].", "Sí, hay wifi gratuito."),
+    ("Hola, sí, hay wifi gratuito [1].", "Sí, hay wifi gratuito."),
+    ("¡Buenas! El Malbec sale ARS 18.500 [1].", "El Malbec sale ARS 18.500."),
+    ("Hay wifi gratuito [1].", "Hay wifi gratuito."),  # no greeting: untouched
+    ("Holanda no figura, pero hay wifi [1].", "Holanda no figura, pero hay wifi."),  # not a greeting
+])
+def test_greeting_is_removed_mid_conversation(rag: Rag, raw, expected):
+    """The welcome message already greets; a "¡Hola!" before every answer sounds robotic."""
+    greeter = Rag(rag.settings, embedder=rag.embedder, llm=lambda q, hits: raw)
+    ans = greeter.answer("¿Hay wifi?")
+    assert ans.resolved and ans.text == expected
+
+
 def test_citation_out_of_range_is_ignored(rag: Rag):
     bogus = Rag(rag.settings, embedder=rag.embedder, llm=lambda q, hits: "Algo [99]")
     assert not bogus.answer("¿Cuánto sale el Malbec Reserva 2021?").resolved
