@@ -9,6 +9,15 @@ takes booking requests, and hands the conversation to a person when it cannot he
 
 > Portfolio project. The winery, wines, prices, addresses and phone numbers are all made up.
 
+<p align="center">
+  <img src="assets/demo.gif" width="360" alt="Demo conversation: the Malbec price with its source, 'I don't have that' for Syrah, and a booking request left pending">
+</p>
+
+The replies in the animation are real output from the bot running on Gemini
+([transcript](assets/demo_conversation.json)). To regenerate it, run
+`python scripts\make_demo_gif.py --record` (needs keys), or drop `--record` to redraw it from the
+saved transcript.
+
 ## What it does
 
 | Behaviour | How |

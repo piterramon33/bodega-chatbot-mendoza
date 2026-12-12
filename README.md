@@ -9,21 +9,13 @@ de reserva y deriva a una persona cuando no puede ayudar. Funciona por **Telegra
 
 > Proyecto de portfolio. La bodega, los vinos, los precios, las direcciones y los teléfonos son inventados.
 
-Salida real del simulador en modo offline (sin LLM, copia la línea del documento; con LLM la
-respuesta se redacta, siempre con la misma fuente):
+<p align="center">
+  <img src="assets/demo.gif" width="360" alt="Conversación de demo: precio del Malbec con su fuente, «no lo tengo» para el Syrah y una solicitud de reserva que queda pendiente">
+</p>
 
-```
-Vos: ¿Cuánto sale el Malbec Reserva 2021?
-Bot: Precio de la botella de Malbec Reserva 2021: ARS 18.500.
-
-     📄 Fuente: catalogo_vinos.md › Malbec Reserva 2021
-
-Vos: quiero reservar
-Bot: ¡Dale! Te tomo una solicitud de reserva (escribí «cancelar» para salir). Primero, ¿a nombre de quién?
-...
-Bot: ¡Listo! Dejé tu solicitud #1 como PENDIENTE. Ojo: todavía no es una reserva confirmada.
-     El equipo revisa la disponibilidad y te contacta para confirmarla.
-```
+Las respuestas de la animación son reales: salen del bot con Gemini ([transcripción](assets/demo_conversation.json)).
+Para regenerarla: `python scripts\make_demo_gif.py --record` (con claves) o sin `--record` para
+redibujarla desde la transcripción guardada.
 
 ## Qué hace
 
@@ -263,7 +255,8 @@ app/
   channels/            base, telegram, whatsapp, console
   storage/db.py        SQLite
 docs/                  base de conocimiento ficticia (5 archivos .md)
-scripts/               chat, ingest, search, set_webhook, telegram_polling
+scripts/               chat, ingest, search, set_webhook, telegram_polling, make_demo_gif
+assets/                demo.gif y su transcripción
 tests/
 ```
 

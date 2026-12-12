@@ -1,0 +1,47 @@
+[
+  {
+    "user": "hola",
+    "bot": "¡Hola! 👋 Soy el asistente virtual de Bodega Ejemplo Los Andes (una bodega ficticia, de demo). Te cuento sobre vinos, horarios, visitas y tarifas, y te tomo una solicitud de reserva. ¿En qué te ayudo?",
+    "intent": "saludo"
+  },
+  {
+    "user": "¿Cuánto sale el Malbec Reserva 2021?",
+    "bot": "El precio de la botella de Malbec Reserva 2021 es de ARS 18.500.\n\n📄 Fuente: catalogo_vinos.md › Malbec Reserva 2021",
+    "intent": "consulta"
+  },
+  {
+    "user": "¿Tienen Syrah?",
+    "bot": "Eso no lo tengo en mi información, y no quiero inventarte nada. ¿Querés que te pase con una persona del equipo? (sí / no)",
+    "intent": "sin_respuesta"
+  },
+  {
+    "user": "Quiero reservar una visita",
+    "bot": "¡Dale! Te tomo una solicitud de reserva (escribí «cancelar» para salir). Primero, ¿a nombre de quién?",
+    "intent": "reserva"
+  },
+  {
+    "user": "Ana Gómez",
+    "bot": "Gracias, Ana Gómez. ¿Para qué fecha? Por ejemplo: 15/03 o 15 de marzo.",
+    "intent": "reserva"
+  },
+  {
+    "user": "el 18/12",
+    "bot": "¿Cuántas personas van a ir?",
+    "intent": "reserva"
+  },
+  {
+    "user": "somos 2",
+    "bot": "¿A qué teléfono te puede contactar el equipo para confirmar?",
+    "intent": "reserva"
+  },
+  {
+    "user": "2615551234",
+    "bot": "Reviso: Ana Gómez · viernes 18 de diciembre de 2026 · 2 personas · tel. 2615551234. ¿La dejo cargada? (sí / no)",
+    "intent": "reserva"
+  },
+  {
+    "user": "sí",
+    "bot": "¡Listo! Dejé tu solicitud #1 como PENDIENTE. Ojo: todavía no es una reserva confirmada. El equipo revisa la disponibilidad y te contacta para confirmarla.",
+    "intent": "reserva_pendiente"
+  }
+]
