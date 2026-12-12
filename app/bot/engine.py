@@ -114,7 +114,9 @@ class Engine:
             return Reply(self._with_sources(ans), "consulta", sources=tuple(ans.sources), query=query)
         conv.unresolved += 1
         if conv.unresolved >= self.settings.max_unresolved:
-            return self._handoff(conv, "sin_resolver", text, P.HANDOFF_UNRESOLVED)
+            # staff see what "¿y el de 2020?" meant, not just the bare follow-up
+            last = f"{text} (→ {query})" if query else text
+            return self._handoff(conv, "sin_resolver", last, P.HANDOFF_UNRESOLVED)
         conv.state["offered_handoff"] = True
         return Reply(P.NOT_FOUND, "sin_respuesta", query=query)
 

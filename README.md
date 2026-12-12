@@ -258,7 +258,7 @@ app/
   config.py            settings desde .env
   main.py              FastAPI: /health, /chat, webhooks
   services.py          arma motor y canales
-  rag/                 load, chunk, embed, index, answer, retriever
+  rag/                 load, chunk, embed, index, answer, retriever, followup
   bot/                 engine, intents, booking, prompts
   channels/            base, telegram, whatsapp, console
   storage/db.py        SQLite
@@ -272,7 +272,9 @@ tests/
 
 - La memoria es corta: solo la última pregunta. Las preguntas que se hacen en medio de una reserva
   se responden solas, y en modo offline no hay memoria (no hay LLM que reescriba).
-- Reescribir un seguimiento es una llamada más al LLM: esas respuestas tardan 1–2 s más.
+- Reescribir es una llamada más al LLM, y se hace con los seguimientos y con las preguntas muy
+  cortas («¿Hay wifi?») cuando hubo una pregunta en los últimos minutos: esas respuestas tardan
+  1–2 s más.
 - Las intenciones (reservar, hablar con una persona, sí/no) se detectan con reglas: son
   predecibles, pero no entienden cualquier forma de decirlo.
 - El modo offline es léxico: sirve para tests y demos, no para producción.

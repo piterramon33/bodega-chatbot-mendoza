@@ -176,7 +176,8 @@ They run offline, with no keys and no network, and cover four areas:
 - Short memory: only the last question is kept, for `FOLLOWUP_MINUTES` (30; `0` turns it off).
   Bot replies and booking data are never kept for this. Side questions during a booking are
   answered on their own, and offline mode has no memory (there is no LLM to rewrite).
-- Rewriting a follow-up is one more LLM call, so those replies take 1–2 s longer.
+- Rewriting is one more LLM call. It runs for follow-ups and for very short questions
+  ("¿Hay wifi?") asked within a few minutes of a previous one, so those replies take 1–2 s longer.
 - Intents are rule-based: they are predictable, but they don't cover every phrasing.
 - `MIN_SCORE` depends on the embedding model. It was measured at `0.54` for `gemini-embedding-2`;
   the default `0.30` for `text-embedding-3-small` **has not been calibrated**. Use

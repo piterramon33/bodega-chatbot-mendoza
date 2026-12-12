@@ -109,6 +109,16 @@ def test_follow_ups_chain_on_the_rewritten_question(settings, rag, clock):
     assert "8.900" in reply.text
 
 
+def test_handoff_after_a_follow_up_records_what_it_meant(settings, rag, clock):
+    rw = ScriptedRewriter({"¿y el de 2020?": "¿Tienen Syrah de 2020?"})
+    engine = make_engine(settings, rag, rw, clock)
+    engine.handle("telegram", USER, "¿Tienen Syrah?")  # first miss
+    reply = engine.handle("telegram", USER, "¿y el de 2020?")  # second miss -> handoff
+    assert reply.handoff
+    (row,) = engine.store.handoffs()
+    assert row["last_message"] == "¿y el de 2020? (→ ¿Tienen Syrah de 2020?)"
+
+
 def test_an_unanswered_question_can_be_followed_up(settings, rag, clock):
     rw = ScriptedRewriter()
     engine = make_engine(settings, rag, rw, clock)
