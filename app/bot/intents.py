@@ -38,6 +38,47 @@ _QUESTION = re.compile(
 )
 
 
+# A booking request that also asks something: "quiero reservar para 4, ¿qué precio tiene?"
+_INFO_IN_BOOKING = re.compile(
+    r"\b(precios?|cuanto|cuanta|cuesta|cuestan|sale|salen|vale|valen|tarifas?|costo|incluye|"
+    r"dura|duracion|horarios?|a que hora|que vinos|menu)\b"
+)
+_AVAILABILITY = re.compile(r"\b(disponib\w*|lugar(es)?|cupos?)\b")
+
+
+_BOOKING_PART = re.compile(r"\b(reserv\w*|disponib\w*|lugar(es)?|cupos?|anot\w*|agend\w*)\b")
+_SUBJECT = re.compile(
+    r"\b(visitas?|degustacion\w*|almuerzo|vendimia|experiencias?|recorrido|menu|vinos?|malbec|"
+    r"chardonnay|torrontes|cabernet|blend|rosado|espumante|botellas?)\b"
+)
+
+
+def info_question(text: str) -> str:
+    """The question inside a booking request, to search the docs with.
+
+    "quiero una reserva para 4 personas, que precio tiene y para cuando tendria
+    disponibilidad?" -> "¿que precio tiene cada visita?". Searching with the whole message
+    finds the booking policy instead of the prices, and "¿qué precio tiene?" alone finds
+    the wine prices: when booking, the price asked about is the visits'.
+    """
+    parts = [p.strip(" ¿?¡!.") for p in re.split(r"[,;]|\s+y\s+|\?", text)]
+    keep = [p for p in parts if p and not _BOOKING_PART.search(normalize(p))]
+    if not keep:
+        return text
+    question = ", ".join(keep)
+    if not _SUBJECT.search(normalize(question)):
+        question += " cada visita"
+    return f"¿{question}?"
+
+
+def asks_info_in_booking(text: str) -> bool:
+    return bool(_INFO_IN_BOOKING.search(normalize(text)))
+
+
+def asks_availability(text: str) -> bool:
+    return bool(_AVAILABILITY.search(normalize(text)))
+
+
 def wants_human(text: str) -> bool:
     return bool(_HUMAN.search(normalize(text)))
 

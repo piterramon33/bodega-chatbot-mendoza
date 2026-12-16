@@ -1,6 +1,7 @@
 """The RAG pipeline: load -> chunk -> embed -> index -> search -> answer (with citations)."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from dataclasses import dataclass, field
@@ -12,7 +13,8 @@ from .followup import Rewriter, clean_rewrite, looks_like_followup
 from .index import Hit, VectorIndex
 from .load import load
 
-CITATION = re.compile(r"\s*\[(\d+)\]")
+# "[2]", and also "[1, 3]" / "[1][3]": models often cite several chunks at once.
+CITATION = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
 # "¡Hola! Sí, hay wifi…" in the middle of a chat: the bot already greeted (prompts.WELCOME).
 # Only a short greeting up to its first punctuation mark is removed, never the answer itself.
 GREETING = re.compile(r"^\s*¡?\s*(hola|buenas|buen d[ií]a)\b[^!.,?\n]{0,15}[!.,]\s*", re.IGNORECASE)
@@ -49,17 +51,32 @@ class Rag:
         self.index = VectorIndex(settings.index_dir, settings.collection)
 
     # --- indexing -------------------------------------------------------
-    def ingest(self) -> int:
-        chunks = chunk(load(self.settings.docs_dir), self.settings.chunk_size, self.settings.chunk_overlap)
+    def _chunks(self):
+        return chunk(load(self.settings.docs_dir), self.settings.chunk_size, self.settings.chunk_overlap)
+
+    def fingerprint(self, chunks) -> str:
+        """Hash of what would be indexed: model, chunk settings and every chunk's text."""
+        h = hashlib.sha256()
+        h.update(f"{self.embedder.name}|{self.settings.chunk_size}|{self.settings.chunk_overlap}".encode())
+        for c in chunks:
+            h.update(b"\x00" + c.embed_text.encode("utf-8"))
+        return h.hexdigest()
+
+    def ingest(self, chunks=None) -> int:
+        chunks = self._chunks() if chunks is None else chunks
         vecs = self.embedder.embed([c.embed_text for c in chunks])
-        self.index.reset(self.embedder.name)
+        self.index.reset(self.embedder.name, self.fingerprint(chunks))
         self.index.add(chunks, vecs)
         return len(chunks)
 
     def ensure_index(self) -> int:
-        """Ingest on first run, or when the embedding model changed since the last ingest."""
-        if self.index.count() == 0 or self.index.embed_model != self.embedder.name:
-            return self.ingest()
+        """Ingest on first run, or when the docs, the chunk settings or the embedding
+        model changed since the last ingest (reading and chunking /docs is cheap; only
+        embedding costs API calls, and that only happens when something changed)."""
+        chunks = self._chunks()
+        if (self.index.count() == 0 or self.index.embed_model != self.embedder.name
+                or self.index.fingerprint != self.fingerprint(chunks)):
+            return self.ingest(chunks)
         return self.index.count()
 
     # --- querying -------------------------------------------------------
@@ -95,12 +112,14 @@ class Rag:
         if not hits:  # nothing relevant enough: refuse without spending tokens
             return RagAnswer("", resolved=False, query=query)
         raw = self.llm(query, hits)
-        cited = [int(n) for n in CITATION.findall(raw)]
+        cited = [int(n) for group in CITATION.findall(raw) for n in group.split(",")]
         valid = [n for n in dict.fromkeys(cited) if 1 <= n <= len(hits)]
         # An answer with no valid citation is treated as unsupported, not shown to the user.
         if raw.strip().upper().startswith(NO_SE) or not valid:
             return RagAnswer("", resolved=False, raw=raw, hits=hits, query=query)
         sources = list(dict.fromkeys(hits[n - 1].chunk.label for n in valid))
         files = list(dict.fromkeys(hits[n - 1].chunk.source for n in valid))
-        text = strip_greeting(CITATION.sub("", raw).strip())
+        text = CITATION.sub("", raw).strip()
+        text = re.sub(r"\s*,(?=\s*[,.;:!?])", "", text)  # "28.000 [2], y" left "28.000,, y"
+        text = strip_greeting(text)
         return RagAnswer(text, True, sources, files, raw, hits, query)

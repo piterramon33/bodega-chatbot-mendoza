@@ -66,6 +66,8 @@ def test_no_se_sentinel_is_not_resolved(rag: Rag):
     ("Hola, sí, hay wifi gratuito [1].", "Sí, hay wifi gratuito."),
     ("¡Buenas! El Malbec sale ARS 18.500 [1].", "El Malbec sale ARS 18.500."),
     ("Hay wifi gratuito [1].", "Hay wifi gratuito."),  # no greeting: untouched
+    ("Hay wifi gratuito [1, 2].", "Hay wifi gratuito."),  # grouped citation
+    ("Sale ARS 28.000 [1], [2], y hay wifi [1],.", "Sale ARS 28.000, y hay wifi."),  # no stray commas
     ("Holanda no figura, pero hay wifi [1].", "Holanda no figura, pero hay wifi."),  # not a greeting
 ])
 def test_greeting_is_removed_mid_conversation(rag: Rag, raw, expected):

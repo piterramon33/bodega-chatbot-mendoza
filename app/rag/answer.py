@@ -22,7 +22,8 @@ Reglas:
 - No confirmes reservas ni lugares disponibles: las reservas que se piden por chat quedan pendientes hasta que el equipo las confirma.
 - Si los fragmentos no alcanzan para responder, respondé exactamente: {NO_SE}
 - Hablá en español rioplatense, con tono cercano y tratando de "vos". Máximo 3 oraciones, sin listas largas.
-- No saludes ni te presentes: la conversación ya empezó. Respondé directo a la pregunta."""
+- No saludes ni te presentes: la conversación ya empezó. Respondé directo a la pregunta.
+- Si te piden precios o tarifas en general, nombrá todas las que estén en el contexto, sin omitir ninguna."""
 
 
 class AnswerModel(Protocol):

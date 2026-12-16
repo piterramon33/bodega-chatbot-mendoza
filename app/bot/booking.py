@@ -96,6 +96,31 @@ def parse_people(text: str) -> tuple[int | None, str | None]:
     return value, None
 
 
+# --- details given up front ("quiero reservar para 4 personas el 21/12") ------------------
+# Only anchored mentions count: "quiero UNA reserva" is not one person, and in
+# "el 15/12 para 4" the 15 is a day. When in doubt nothing is taken and the flow asks.
+_NUM = r"(\d{1,3}|" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r")"
+_PEOPLE_ANCHORED = re.compile(
+    rf"\b{_NUM}\s+(personas?|adultos?|pax|invitados?)\b|\bsomos\s+{_NUM}\b|\bpara\s+{_NUM}\s*$"
+)
+
+
+def find_people(text: str) -> int | None:
+    m = _PEOPLE_ANCHORED.search(normalize(text).strip(" ?!.¿¡"))
+    if not m:
+        return None
+    raw = next(g for g in m.groups() if g and g not in {"persona", "personas", "adulto", "adultos",
+                                                         "pax", "invitado", "invitados"})
+    value = int(raw) if raw.isdigit() else NUMBER_WORDS[raw]
+    return value if value >= 1 else None
+
+
+def find_date(text: str, today: date) -> tuple[date | None, str | None]:
+    """A date mentioned in passing: (date, None), (None, why it is not valid) or (None, None)."""
+    d, error = parse_date(text, today)
+    return (d, None) if d else (None, None if error == "fecha" else error)
+
+
 def parse_phone(text: str) -> tuple[str | None, str | None]:
     t = text.strip()
     digits = re.sub(r"\D", "", t)

@@ -41,6 +41,14 @@
 - Las visitas se hacen en español; en inglés solo en el turno de las 15:30, de lunes a viernes.
 - Cada turno tiene un máximo de 12 personas.
 
+## Resumen de tarifas por persona
+
+- Visita clásica: ARS 12.000.
+- Degustación premium: ARS 28.000.
+- Experiencia vendimia (de febrero a abril): ARS 35.000.
+- Almuerzo de pasos: ARS 65.000.
+- Los menores de 18 años no pagan la visita.
+
 ## Formas de pago
 
 - Se paga en la bodega el día de la visita: efectivo, tarjeta de débito, tarjeta de crédito o transferencia.

@@ -35,10 +35,14 @@ TECH_ERROR = (
 )
 
 # --- booking flow ---------------------------------------------------------
-BOOKING_START = (
-    "¡Dale! Te tomo una solicitud de reserva (escribí «cancelar» para salir). "
-    "Primero, ¿a nombre de quién?"
-)
+BOOKING_INTRO = "¡Dale! Te tomo una solicitud de reserva (escribí «cancelar» para salir). "
+BOOKING_FIRST = "Primero, ¿a nombre de quién?"
+BOOKING_START = BOOKING_INTRO + BOOKING_FIRST
+# details given in the first message ("para 4 personas el 21/12")
+BOOKING_NOTED = "Ya anoté: {details}. "
+BOOKING_BAD_DATE = "{hint} Más adelante te pido otra fecha. "
+# "¿para cuándo hay disponibilidad?": fixed answer, never left to the model
+AVAILABILITY = "La disponibilidad no la veo yo: la confirma el equipo cuando revisa tu solicitud."
 ASK = {
     "nombre": "¿A nombre de quién hago la solicitud?",
     "fecha": "¿Para qué fecha? Por ejemplo: 15/03 o 15 de marzo.",

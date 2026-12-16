@@ -1,8 +1,8 @@
 """Step 4: the vector index (Chroma, persisted on disk, cosine similarity).
 
 Adapted from rag-over-your-docs. The collection remembers which embedding
-model built it, so switching models triggers a re-ingest instead of mixing
-incompatible vectors.
+model built it and a fingerprint of the chunks it holds, so switching models
+or editing /docs triggers a re-ingest instead of answering from stale vectors.
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,13 +32,17 @@ class VectorIndex:
     def embed_model(self) -> str | None:
         return (self._col.metadata or {}).get("embed_model")
 
-    def reset(self, embed_model: str) -> None:
+    @property
+    def fingerprint(self) -> str | None:
+        return (self._col.metadata or {}).get("fingerprint")
+
+    def reset(self, embed_model: str, fingerprint: str = "") -> None:
         try:
             self._client.delete_collection(self._name)
         except Exception:  # collection may not exist yet
             pass
         self._col = self._client.create_collection(
-            self._name, metadata={"hnsw:space": "cosine", "embed_model": embed_model}
+            self._name, metadata={"hnsw:space": "cosine", "embed_model": embed_model, "fingerprint": fingerprint}
         )
 
     def add(self, chunks: list[Chunk], vecs: list[list[float]], batch: int = 500) -> None:

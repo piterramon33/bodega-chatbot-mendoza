@@ -96,8 +96,7 @@ class Engine:
             if intents.is_no(text):
                 return Reply(P.DECLINED_HANDOFF, "rechaza_derivacion")
         if intents.wants_booking(text):
-            conv.state = {"flow": "booking", "step": "nombre", "data": {}}
-            return Reply(P.BOOKING_START, "reserva")
+            return self._start_booking(conv, text)
         if intents.is_thanks(text):
             return Reply(P.THANKS, "gracias")
         return self._answer(conv, text)
@@ -150,6 +149,61 @@ class Engine:
         return Reply(message, "derivacion", handoff=True)
 
     # --- booking flow ---------------------------------------------------
+    def _start_booking(self, conv: Conversation, text: str) -> Reply:
+        """Start the flow, keeping what the first message already said.
+
+        "quiero una reserva para 4 personas, ¿qué precio tiene y para cuándo hay
+        disponibilidad?" -> answer the price from the docs, say that availability is
+        confirmed by the team, note the 4 people, then ask for the first missing field.
+        """
+        data: dict = {}
+        people = booking.find_people(text)
+        if people and people > self.settings.max_group:
+            msg = P.HANDOFF_BIG_GROUP.format(max_group=self.settings.max_group)
+            return self._handoff(conv, "grupo_grande", text, msg)
+        noted = []
+        if people:
+            data["people"] = people
+            noted.append(booking.format_people(people))
+        visit_date, date_error = booking.find_date(text, self.today())
+        if visit_date:
+            data["date"] = visit_date.isoformat()
+            noted.append(booking.format_date(visit_date))
+        conv.state = {"flow": "booking", "step": "nombre", "data": data}
+
+        before, sources = [], ()
+        if intents.asks_info_in_booking(text):
+            # like a side question: single-turn, does not count towards the handoff limit
+            ans = self.rag.answer(intents.info_question(text))
+            if ans.resolved:
+                before.append(self._with_sources(ans))
+                sources = tuple(ans.sources)
+        if intents.asks_availability(text):
+            before.append(P.AVAILABILITY)
+        start = P.BOOKING_INTRO
+        if noted:
+            start += P.BOOKING_NOTED.format(details=" · ".join(noted))
+        if date_error:
+            start += P.BOOKING_BAD_DATE.format(hint=P.INVALID[date_error])
+        start += P.BOOKING_FIRST
+        return Reply("\n\n".join([*before, start]), "reserva", sources=sources)
+
+    def _next_step(self, conv: Conversation, prefix: str = "") -> Reply:
+        """Ask for the first field still missing; with everything filled in, show the summary."""
+        st, data = conv.state, conv.state["data"]
+        for step, key in (("nombre", "name"), ("fecha", "date"), ("personas", "people"), ("telefono", "phone")):
+            if key not in data:
+                st["step"] = step
+                return Reply(prefix + P.ASK[step], "reserva")
+        st["step"] = "confirmar"
+        summary = P.SUMMARY.format(
+            name=data["name"],
+            date=booking.format_date(date.fromisoformat(data["date"])),
+            people=booking.format_people(data["people"]),
+            phone=data["phone"],
+        )
+        return Reply(f"{prefix}{summary} {P.ASK['confirmar']}", "reserva")
+
     def _booking_step(self, conv: Conversation, text: str) -> Reply:
         st = conv.state
         step, data = st["step"], st["data"]
@@ -180,29 +234,19 @@ class Engine:
 
         if step == "nombre":
             data["name"] = value
-            st["step"] = "fecha"
-            return Reply(P.GOT_NAME.format(name=value) + P.ASK["fecha"], "reserva")
+            return self._next_step(conv, P.GOT_NAME.format(name=value))
         if step == "fecha":
             data["date"] = value.isoformat()
-            st["step"] = "personas"
-            return Reply(P.ASK["personas"], "reserva")
+            return self._next_step(conv)
         if step == "personas":
             if value > self.settings.max_group:
                 msg = P.HANDOFF_BIG_GROUP.format(max_group=self.settings.max_group)
                 return self._handoff(conv, "grupo_grande", text, msg)
             data["people"] = value
-            st["step"] = "telefono"
-            return Reply(P.ASK["telefono"], "reserva")
+            return self._next_step(conv)
         # telefono
         data["phone"] = value
-        st["step"] = "confirmar"
-        summary = P.SUMMARY.format(
-            name=data["name"],
-            date=booking.format_date(date.fromisoformat(data["date"])),
-            people=booking.format_people(data["people"]),
-            phone=data["phone"],
-        )
-        return Reply(f"{summary} {P.ASK['confirmar']}", "reserva")
+        return self._next_step(conv)
 
     def _parse(self, step: str, text: str):
         if step == "nombre":

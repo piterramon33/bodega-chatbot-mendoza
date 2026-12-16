@@ -25,7 +25,7 @@ redibujarla desde la transcripción guardada.
 | Si no está, **lo dice y ofrece una persona** | Dos capas: si ningún fragmento supera `MIN_SCORE` no se llama al LLM; si el LLM responde `NO_SE`, tampoco se inventa nada. |
 | **No inventa precios, stock ni disponibilidad** | Regla explícita en el prompt + los documentos dicen que el stock se confirma en la tienda. |
 | **Entiende seguimientos** («¿y el Chardonnay?», «¿y cuánto dura?») | Antes de buscar, el LLM reescribe la pregunta con la anterior («¿Cuánto sale el Chardonnay?») ([`followup.py`](app/rag/followup.py)). La respuesta se sigue armando solo con los documentos. |
-| **Reservas**: nombre, fecha, personas, teléfono | Máquina de estados sin LLM ([`booking.py`](app/bot/booking.py)): valida cada dato, resume, pide confirmación y guarda una solicitud `pendiente`. Nunca confirma. |
+| **Reservas**: nombre, fecha, personas, teléfono | Máquina de estados sin LLM ([`booking.py`](app/bot/booking.py)): valida cada dato, resume, pide confirmación y guarda una solicitud `pendiente`. Nunca confirma. Si el primer mensaje ya trae la cantidad de personas o la fecha («reserva para 4 personas el 15/03»), las anota y no las vuelve a pedir; si además pregunta algo («¿qué precio tiene?»), primero lo responde desde los documentos. La disponibilidad no la promete: avisa que la confirma el equipo. |
 | **Deriva a una persona** | Cuando el usuario lo pide, después de **2 respuestas seguidas sin resolver**, o con grupos de más de 12 personas. Queda registrada y, opcionalmente, avisa a un chat de Telegram del equipo. |
 | Tono **rioplatense y corto** | Prompt + mensajes fijos en [`prompts.py`](app/bot/prompts.py). |
 | **Privacidad** | En SQLite el ID de usuario se guarda como HMAC-SHA256 con una clave secreta, nunca en claro. |
@@ -115,8 +115,9 @@ Lo que se aprendió en las pruebas:
 - **`MIN_SCORE=0.54`.** Con `gemini-embedding-2`, las preguntas que los documentos responden
   sacaron entre 0.55 y 0.78; las que no (capital de Francia, el mundial), entre 0.52 y 0.53. El
   margen es chico: si agregás documentos, volvé a calibrar (ver más abajo).
-- **Reindexado automático.** Al cambiar `EMBED_MODEL`, el índice se rearma solo en el próximo
-  arranque, porque los vectores de un modelo no sirven para otro.
+- **Reindexado automático.** Si cambiás `EMBED_MODEL`, el tamaño de los chunks o el contenido de
+  `docs/`, el índice se rearma solo en el próximo arranque: guarda una huella (hash) de lo que
+  indexó y la compara. Si nada cambió, no se vuelve a pagar el embedding.
 
 ## Telegram
 
@@ -189,7 +190,7 @@ docker compose --profile tunnel up --build
 ```
 
 La base SQLite y el índice viven en el volumen `bot-data`. Al arrancar, si el índice está vacío
-(o se cambió el modelo de embeddings), se indexa `docs/` automáticamente.
+o cambiaron `docs/` o el modelo de embeddings, se indexa `docs/` automáticamente.
 
 ## Endpoints
 
@@ -227,6 +228,9 @@ Corren sin claves ni red (embedder por hash y selector de frases):
 - [`test_booking.py`](tests/test_booking.py): el flujo completo guarda una solicitud `pendiente`.
   También cubre fechas inválidas, pasadas, con menos de 48 h o en domingo, la cancelación a mitad
   del flujo, las preguntas en el medio de la reserva y los grupos grandes.
+- [`test_booking_prefill.py`](tests/test_booking_prefill.py): el primer mensaje con personas,
+  fecha y una pregunta («reserva para 4, ¿qué precio tiene?»), que el resumen de tarifas coincida
+  con el precio de cada visita y que el índice se rearme al editar `docs/`.
 - [`test_handoff_and_privacy.py`](tests/test_handoff_and_privacy.py): derivación por pedido y tras
   2 respuestas sin resolver, y que el ID crudo nunca llegue a la base.
 - [`test_followups.py`](tests/test_followups.py): qué mensajes cuentan como seguimiento, que se
