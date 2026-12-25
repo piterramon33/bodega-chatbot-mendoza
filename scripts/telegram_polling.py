@@ -3,6 +3,7 @@
     python scripts/telegram_polling.py
 
 It removes any webhook first (Telegram does not allow both at the same time).
+If the network is down, at startup or later, it waits and retries instead of exiting.
 """
 import sys
 import time
@@ -11,9 +12,42 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import httpx  # noqa: E402
+import openai  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
 from app.services import build_engine, build_notifier, build_telegram  # noqa: E402
+
+RETRY_SECONDS = 5
+
+
+def is_temporary(e: Exception) -> bool:
+    """Network trouble or a provider outage: worth waiting for. A rejected token is not."""
+    if isinstance(e, httpx.HTTPStatusError):
+        return e.response.status_code not in (401, 404)  # what Telegram answers to a bad token
+    return isinstance(e, (httpx.HTTPError, openai.APIConnectionError, openai.InternalServerError))
+
+
+def retry(step, what: str, token: str):
+    """Run step() until it works; anything that is not temporary is raised."""
+    while True:
+        try:
+            return step()
+        except Exception as e:
+            if not is_temporary(e):
+                raise
+            # httpx puts the request URL (which contains the bot token) in the message
+            print(f"{what} error, retrying in {RETRY_SECONDS} s:", str(e).replace(token, "<token>"), flush=True)
+            time.sleep(RETRY_SECONDS)
+
+
+def connect(tg) -> str:
+    """Remove any webhook and return the bot's username, waiting for the network if needed."""
+    try:
+        retry(lambda: tg.call("deleteWebhook"), "telegram", tg.token)
+        return retry(lambda: tg.call("getMe"), "telegram", tg.token)["result"]["username"]
+    except httpx.HTTPStatusError as e:
+        # "from None": the original traceback would print the token
+        raise SystemExit(f"Telegram rejected TELEGRAM_BOT_TOKEN ({e.response.status_code}): check it in .env") from None
 
 
 def main() -> None:
@@ -24,10 +58,9 @@ def main() -> None:
     tg = build_telegram(s)
     if tg is None:
         sys.exit("TELEGRAM_BOT_TOKEN is not set in .env")
-    engine = build_engine(s, build_notifier(s, tg))
-    tg.call("deleteWebhook")
-    me = tg.call("getMe")["result"]
-    print(f"Polling as @{me['username']} · Ctrl+C to stop")
+    # building the index calls the embeddings API when docs/ changed since the last run
+    engine = retry(lambda: build_engine(s, build_notifier(s, tg)), "index", tg.token)
+    print(f"Polling as @{connect(tg)} · Ctrl+C to stop", flush=True)
     offset = None
     while True:
         try:
@@ -37,8 +70,8 @@ def main() -> None:
             updates = tg.call("getUpdates", **params)["result"]
         except httpx.HTTPError as e:
             # httpx puts the request URL (which contains the bot token) in the message
-            print("telegram error, retrying in 5 s:", str(e).replace(tg.token, "<token>"), flush=True)
-            time.sleep(5)
+            print(f"telegram error, retrying in {RETRY_SECONDS} s:", str(e).replace(tg.token, "<token>"), flush=True)
+            time.sleep(RETRY_SECONDS)
             continue
         for update in updates:
             offset = update["update_id"] + 1

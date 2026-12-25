@@ -130,6 +130,9 @@ Lo que se aprendió en las pruebas:
 python scripts\telegram_polling.py
 ```
 
+Si no hay internet, al arrancar o después, espera y reintenta cada 5 segundos. Si Telegram rechaza el
+token, se detiene y lo avisa. Corré una sola copia a la vez: Telegram no admite dos.
+
 **Opción B, webhook con túnel** (como funcionaría en producción). En una terminal levantá la API:
 
 ```powershell

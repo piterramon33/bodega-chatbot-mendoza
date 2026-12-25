@@ -121,6 +121,9 @@ What the tests showed:
 python scripts\telegram_polling.py
 ```
 
+If the network is down, at startup or later, it waits and retries every 5 seconds. If Telegram rejects
+the token, it stops and says so. Run one copy at a time: Telegram does not allow two.
+
 **Webhook + tunnel**. Start the API, then open the tunnel. cloudflared needs no account; ngrok works too, with `ngrok http 8000`:
 
 ```powershell
