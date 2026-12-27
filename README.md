@@ -234,6 +234,8 @@ Corren sin claves ni red (embedder por hash y selector de frases):
 - [`test_booking_prefill.py`](tests/test_booking_prefill.py): el primer mensaje con personas,
   fecha y una pregunta («reserva para 4, ¿qué precio tiene?»), que el resumen de tarifas coincida
   con el precio de cada visita y que el índice se rearme al editar `docs/`.
+- [`test_prices.py`](tests/test_prices.py): si piden los precios en general y el modelo se saltea
+  alguno, el código lo agrega desde los documentos.
 - [`test_handoff_and_privacy.py`](tests/test_handoff_and_privacy.py): derivación por pedido y tras
   2 respuestas sin resolver, y que el ID crudo nunca llegue a la base.
 - [`test_followups.py`](tests/test_followups.py): qué mensajes cuentan como seguimiento, que se

@@ -12,6 +12,7 @@ from .embed import Embedder, make_embedder
 from .followup import Rewriter, clean_rewrite, looks_like_followup
 from .index import Hit, VectorIndex
 from .load import load
+from .prices import missing_prices
 
 # "[2]", and also "[1, 3]" / "[1][3]": models often cite several chunks at once.
 CITATION = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
@@ -122,4 +123,12 @@ class Rag:
         text = CITATION.sub("", raw).strip()
         text = re.sub(r"\s*,(?=\s*[,.;:!?])", "", text)  # "28.000 [2], y" left "28.000,, y"
         text = strip_greeting(text)
+        missing, price_list = missing_prices(query, text, hits)
+        if missing:
+            log.info("the model left out %d price(s), added from the docs", len(missing))
+            text += f"\n\nTambién: {'; '.join(missing)}."
+            if price_list.chunk.label not in sources:
+                sources.append(price_list.chunk.label)
+            if price_list.chunk.source not in files:
+                files.append(price_list.chunk.source)
         return RagAnswer(text, True, sources, files, raw, hits, query)

@@ -172,6 +172,7 @@ They run offline, with no keys and no network, and cover four areas:
 - the booking flow, including every invalid-input case;
 - a first message that already gives the party size, the date and a question, the price summary
   matching each visit's price, and re-indexing after `docs/` changes;
+- general price questions list every price: any the model skips is added from the docs;
 - handoff rules, user-ID hashing, and webhook secret and signature checks;
 - follow-ups: which messages count as one, rewriting with the previous question (also chained),
   memory expiry and reset, no sharing between users, and falling back to the raw question when
