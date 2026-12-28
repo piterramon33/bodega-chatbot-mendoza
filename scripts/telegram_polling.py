@@ -11,6 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+if __name__ == "__main__":  # the imports below are heavy: minutes on a busy PC
+    print("Loading the bot... this can take a few minutes on a busy PC", flush=True)
+
 import httpx  # noqa: E402
 import openai  # noqa: E402
 
