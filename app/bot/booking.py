@@ -1,4 +1,4 @@
-"""Parsers and validators for the booking flow: name -> date -> people -> phone -> confirm.
+"""Parsers and validators for the booking flow: name -> visit -> date -> people -> phone -> confirm.
 
 Each parser returns (value, error_key). error_key is None when the value is valid,
 otherwise a key of prompts.INVALID. No LLM involved, so the flow is fully testable.
@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from app.rag.text import normalize
 
-STEPS = ["nombre", "fecha", "personas", "telefono", "confirmar"]
+STEPS = ["nombre", "visita", "fecha", "personas", "telefono", "confirmar"]
 
 MONTHS = {
     "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6, "julio": 7,
@@ -27,6 +27,22 @@ NUMBER_WORDS = {
 MIN_DAYS_AHEAD = 2  # "al menos 48 horas de anticipación" (politica_reservas.md)
 MAX_DAYS_AHEAD = 365
 CLOSED_WEEKDAYS = {6}  # Sunday: "Domingos no hay visitas" (horarios.md)
+# "La bodega cierra el 1 de enero, el Viernes Santo, el 1 de mayo y el 25 de diciembre" (horarios.md)
+CLOSED_DAYS = {(1, 1), (1, 5), (25, 12)}  # (day, month); Good Friday moves, see is_closed
+
+
+def good_friday(year: int) -> date:
+    """Two days before Easter Sunday (anonymous Gregorian algorithm)."""
+    a, b, c = year % 19, year // 100, year % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    k = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    m = (a + 11 * h + 22 * k) // 451
+    month, day = divmod(h + k - 7 * m + 114, 31)
+    return date(year, month, day + 1) - timedelta(days=2)
+
+
+def is_closed(d: date) -> bool:
+    return (d.day, d.month) in CLOSED_DAYS or d == good_friday(d.year)
 
 
 def parse_name(text: str) -> tuple[str | None, str | None]:
@@ -64,6 +80,8 @@ def parse_date(text: str, today: date) -> tuple[date | None, str | None]:
         return None, "fecha_lejana"
     if d.weekday() in CLOSED_WEEKDAYS:
         return None, "fecha_domingo"
+    if is_closed(d):
+        return None, "fecha_cerrado"
     return d, None
 
 

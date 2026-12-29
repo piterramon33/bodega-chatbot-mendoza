@@ -21,7 +21,12 @@
   },
   {
     "user": "Ana Gómez",
-    "bot": "Gracias, Ana Gómez. ¿Para qué fecha? Por ejemplo: 15/03 o 15 de marzo.",
+    "bot": "Gracias, Ana Gómez. ¿Qué visita querés? Precios por persona:\n1. Visita clásica: ARS 12.000\n2. Degustación premium: ARS 28.000\n3. Experiencia vendimia (de febrero a abril): ARS 35.000\n4. Almuerzo de pasos: ARS 65.000",
+    "intent": "reserva"
+  },
+  {
+    "user": "la clásica",
+    "bot": "¿Para qué fecha? Por ejemplo: 15/03 o 15 de marzo.",
     "intent": "reserva"
   },
   {
@@ -36,7 +41,7 @@
   },
   {
     "user": "2615551234",
-    "bot": "Reviso: Ana Gómez · viernes 18 de diciembre de 2026 · 2 personas · tel. 2615551234. ¿La dejo cargada? (sí / no)",
+    "bot": "Reviso: Ana Gómez · Visita clásica · viernes 18 de diciembre de 2026 · 2 personas · tel. 2615551234. Tarifa: ARS 12.000 por persona, ARS 24.000 en total si son todos adultos. ¿La dejo cargada? (sí / no)",
     "intent": "reserva"
   },
   {

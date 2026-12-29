@@ -75,6 +75,13 @@ def asks_info_in_booking(text: str) -> bool:
     return bool(_INFO_IN_BOOKING.search(normalize(text)))
 
 
+def request_part(text: str) -> str:
+    """The booking request without its question: in "reservar para 2, ¿cuánto sale la premium?"
+    the premium is asked about, not chosen. "" when the two cannot be told apart."""
+    rest = re.sub(r"¿[^?]*\??", " ", text)
+    return "" if "?" in rest or asks_info_in_booking(rest) else rest
+
+
 def asks_availability(text: str) -> bool:
     return bool(_AVAILABILITY.search(normalize(text)))
 

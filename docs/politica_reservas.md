@@ -6,7 +6,7 @@
 
 - Todas las visitas, degustaciones y almuerzos requieren reserva previa.
 - Las reservas se piden con al menos 48 horas de anticipación.
-- Por el chat se puede dejar una solicitud de reserva con nombre, fecha, cantidad de personas y teléfono.
+- Por el chat se puede dejar una solicitud de reserva con nombre, visita elegida, fecha, cantidad de personas y teléfono.
 - Una solicitud por chat no es una reserva confirmada: queda pendiente hasta que el equipo de la bodega revisa la disponibilidad y te contacta para confirmarla.
 
 ## Confirmación

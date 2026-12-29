@@ -28,6 +28,7 @@ SCRIPT = [
     "¿Tienen Syrah?",
     "Quiero reservar una visita",
     "Ana Gómez",
+    "la clásica",
     "el 18/12",
     "somos 2",
     "2615551234",

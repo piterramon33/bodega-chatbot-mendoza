@@ -25,7 +25,7 @@ redibujarla desde la transcripción guardada.
 | Si no está, **lo dice y ofrece una persona** | Dos capas: si ningún fragmento supera `MIN_SCORE` no se llama al LLM; si el LLM responde `NO_SE`, tampoco se inventa nada. |
 | **No inventa precios, stock ni disponibilidad** | Regla explícita en el prompt + los documentos dicen que el stock se confirma en la tienda. |
 | **Entiende seguimientos** («¿y el Chardonnay?», «¿y cuánto dura?») | Antes de buscar, el LLM reescribe la pregunta con la anterior («¿Cuánto sale el Chardonnay?») ([`followup.py`](app/rag/followup.py)). La respuesta se sigue armando solo con los documentos. |
-| **Reservas**: nombre, fecha, personas, teléfono | Máquina de estados sin LLM ([`booking.py`](app/bot/booking.py)): valida cada dato, resume, pide confirmación y guarda una solicitud `pendiente`. Nunca confirma. Si el primer mensaje ya trae la cantidad de personas o la fecha («reserva para 4 personas el 15/03»), las anota y no las vuelve a pedir; si además pregunta algo («¿qué precio tiene?»), primero lo responde desde los documentos. La disponibilidad no la promete: avisa que la confirma el equipo. |
+| **Reservas**: nombre, visita, fecha, personas, teléfono | Máquina de estados sin LLM ([`booking.py`](app/bot/booking.py)): valida cada dato, resume, pide confirmación y guarda una solicitud `pendiente`. Nunca confirma. Las visitas, sus precios y su temporada se leen de [`docs/`](docs/visitas_y_tarifas.md); no toma domingos, feriados con la bodega cerrada ni la vendimia fuera de febrero a abril. Si el primer mensaje ya trae la visita, la cantidad de personas o la fecha («reserva para 4 personas el 15/03»), las anota y no las vuelve a pedir; si además pregunta algo («¿qué precio tiene?»), primero lo responde desde los documentos. La disponibilidad no la promete: avisa que la confirma el equipo. |
 | **Deriva a una persona** | Cuando el usuario lo pide, después de **2 respuestas seguidas sin resolver**, o con grupos de más de 12 personas. Queda registrada y, opcionalmente, avisa a un chat de Telegram del equipo. |
 | Tono **rioplatense y corto** | Prompt + mensajes fijos en [`prompts.py`](app/bot/prompts.py). |
 | **Privacidad** | En SQLite el ID de usuario se guarda como HMAC-SHA256 con una clave secreta, nunca en claro. |
@@ -234,6 +234,8 @@ Corren sin claves ni red (embedder por hash y selector de frases):
 - [`test_booking_prefill.py`](tests/test_booking_prefill.py): el primer mensaje con personas,
   fecha y una pregunta («reserva para 4, ¿qué precio tiene?»), que el resumen de tarifas coincida
   con el precio de cada visita y que el índice se rearme al editar `docs/`.
+- [`test_visits.py`](tests/test_visits.py): la visita se elige por número o nombre, la vendimia solo en
+  temporada, y los días que la bodega cierra (también Viernes Santo) se rechazan.
 - [`test_prices.py`](tests/test_prices.py): si piden los precios en general y el modelo se saltea
   alguno, el código lo agrega desde los documentos.
 - [`test_handoff_and_privacy.py`](tests/test_handoff_and_privacy.py): derivación por pedido y tras

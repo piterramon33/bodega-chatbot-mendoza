@@ -27,7 +27,7 @@ def run(engine: Engine, user_id: str = "console-demo") -> None:
             break
         if text == "/reservas":
             for b in engine.store.bookings():
-                print(f"  #{b['id']} {b['visit_date']} · {b['people']} pers. · {b['name']} · {b['status']}")
+                print(f"  #{b['id']} {b['visit_date']} · {b['visit'] or 'sin visita'} · {b['people']} pers. · {b['name']} · {b['status']}")
             continue
         if text == "/derivaciones":
             for h in engine.store.handoffs():

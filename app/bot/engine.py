@@ -28,6 +28,7 @@ from app.storage.db import Conversation, Store, hash_user
 
 from . import booking, intents
 from . import prompts as P
+from . import visits as V
 
 Notifier = Callable[[str], None]
 log = logging.getLogger("bodega")
@@ -63,6 +64,7 @@ class Engine:
         self.today = today
         self.notifier = notifier
         self.now = now
+        self.visits = V.load_visits(settings.docs_dir)
 
     # --- entry point ----------------------------------------------------
     def handle(self, channel: str, user_id: str | int, text: str) -> Reply:
@@ -155,6 +157,7 @@ class Engine:
         "quiero una reserva para 4 personas, ¿qué precio tiene y para cuándo hay
         disponibilidad?" -> answer the price from the docs, say that availability is
         confirmed by the team, note the 4 people, then ask for the first missing field.
+        A visit named outside the question ("reservar la premium para 2") is noted too.
         """
         data: dict = {}
         people = booking.find_people(text)
@@ -162,10 +165,17 @@ class Engine:
             msg = P.HANDOFF_BIG_GROUP.format(max_group=self.settings.max_group)
             return self._handoff(conv, "grupo_grande", text, msg)
         noted = []
+        visit = V.match_visit(intents.request_part(text), self.visits)
+        if visit:
+            data["visit"] = visit.name
+            noted.append(visit.name)
         if people:
             data["people"] = people
             noted.append(booking.format_people(people))
         visit_date, date_error = booking.find_date(text, self.today())
+        date_hint = P.INVALID[date_error] if date_error else ""
+        if visit and visit_date and not visit.open_on(visit_date):
+            visit_date, date_hint = None, self._season_hint(visit).strip()
         if visit_date:
             data["date"] = visit_date.isoformat()
             noted.append(booking.format_date(visit_date))
@@ -183,25 +193,49 @@ class Engine:
         start = P.BOOKING_INTRO
         if noted:
             start += P.BOOKING_NOTED.format(details=" · ".join(noted))
-        if date_error:
-            start += P.BOOKING_BAD_DATE.format(hint=P.INVALID[date_error])
+        if date_hint:
+            start += P.BOOKING_BAD_DATE.format(hint=date_hint)
         start += P.BOOKING_FIRST
         return Reply("\n\n".join([*before, start]), "reserva", sources=sources)
+
+    def _ask(self, step: str) -> str:
+        if step != "visita":
+            return P.ASK[step]
+        options = "\n".join(f"{i}. {v.label}" for i, v in enumerate(self.visits, 1))
+        return P.ASK[step].format(options=options)
+
+    def _visit(self, data: dict) -> V.Visit | None:
+        return next((v for v in self.visits if v.name == data.get("visit")), None)
+
+    @staticmethod
+    def _season_hint(visit: V.Visit) -> str:
+        return P.OUT_OF_SEASON.format(visit=visit.name, season=visit.season)
 
     def _next_step(self, conv: Conversation, prefix: str = "") -> Reply:
         """Ask for the first field still missing; with everything filled in, show the summary."""
         st, data = conv.state, conv.state["data"]
-        for step, key in (("nombre", "name"), ("fecha", "date"), ("personas", "people"), ("telefono", "phone")):
-            if key not in data:
+        visit = self._visit(data)
+        if visit and "date" in data and not visit.open_on(date.fromisoformat(data["date"])):
+            del data["date"]
+            prefix += self._season_hint(visit)
+        fields = [("nombre", "name"), ("visita", "visit"), ("fecha", "date"), ("personas", "people"),
+                  ("telefono", "phone")]
+        for step, key in fields:
+            if key not in data and (step != "visita" or self.visits):
                 st["step"] = step
-                return Reply(prefix + P.ASK[step], "reserva")
+                return Reply(prefix + self._ask(step), "reserva")
         st["step"] = "confirmar"
         summary = P.SUMMARY.format(
             name=data["name"],
+            visit=f"{data['visit']} · " if data.get("visit") else "",
             date=booking.format_date(date.fromisoformat(data["date"])),
             people=booking.format_people(data["people"]),
             phone=data["phone"],
         )
+        if visit:
+            price = P.PRICE_ONE if data["people"] == 1 else P.PRICE_TOTAL
+            summary += price.format(price=V.format_price(visit.price),
+                                    total=V.format_price(visit.price * data["people"]))
         return Reply(f"{prefix}{summary} {P.ASK['confirmar']}", "reserva")
 
     def _booking_step(self, conv: Conversation, text: str) -> Reply:
@@ -211,15 +245,17 @@ class Engine:
             conv.state = {}
             return Reply(P.BOOKING_CANCELLED, "reserva_cancelada")
         if intents.wants_booking(text):
-            return Reply(P.ALREADY_BOOKING + P.ASK[step], "reserva")
-        if step == "nombre" and intents.looks_like_question(text):
-            # "cuanto sale la visita" would otherwise pass as a (strange) name
-            return self._invalid(text, step, "nombre")
+            return Reply(P.ALREADY_BOOKING + self._ask(step), "reserva")
+        if step in ("nombre", "visita") and intents.looks_like_question(text):
+            # "cuanto sale la visita" would otherwise pass as a (strange) name, and
+            # "cuanto dura la premium" as choosing the premium one
+            return self._invalid(text, step, step)
 
         if step == "confirmar":
             if intents.is_yes(text):
                 bid = self.store.add_booking(
-                    conv.user_hash, conv.channel, data["name"], data["date"], data["people"], data["phone"]
+                    conv.user_hash, conv.channel, data["name"], data["date"], data["people"], data["phone"],
+                    visit=data.get("visit"),
                 )
                 conv.state = {}
                 return Reply(P.BOOKING_DONE.format(id=bid), "reserva_pendiente", booking_id=bid)
@@ -229,12 +265,20 @@ class Engine:
             return self._invalid(text, "confirmar", "confirmar")
 
         value, error = self._parse(step, text)
+        if step == "fecha" and error == "fecha" and not intents.looks_like_question(text):
+            # "mejor la clásica" while asking for the date: change the visit, not an invalid date
+            if other := V.match_visit(text, self.visits):
+                data["visit"] = other.name
+                return self._next_step(conv, P.GOT_VISIT.format(visit=other.name))
         if error:
             return self._invalid(text, step, error)
 
         if step == "nombre":
             data["name"] = value
             return self._next_step(conv, P.GOT_NAME.format(name=value))
+        if step == "visita":
+            data["visit"] = value.name
+            return self._next_step(conv)
         if step == "fecha":
             data["date"] = value.isoformat()
             return self._next_step(conv)
@@ -251,6 +295,8 @@ class Engine:
     def _parse(self, step: str, text: str):
         if step == "nombre":
             return booking.parse_name(text)
+        if step == "visita":
+            return V.parse_visit(text, self.visits)
         if step == "fecha":
             return booking.parse_date(text, self.today())
         if step == "personas":
@@ -259,7 +305,7 @@ class Engine:
 
     def _invalid(self, text: str, step: str, error: str) -> Reply:
         """Invalid input: answer it if it was a side question, then ask again."""
-        resume = P.RESUME.format(ask=P.ASK[step])
+        resume = P.RESUME.format(ask=self._ask(step))
         if intents.looks_like_question(text):
             # side questions are answered on their own (no follow-up memory) and do not
             # count towards the handoff limit

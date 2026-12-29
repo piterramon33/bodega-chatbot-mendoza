@@ -1,4 +1,4 @@
-"""Booking flow: collects name, date, people and phone, then stores a *pending* request."""
+"""Booking flow: collects name, visit, date, people and phone, then stores a *pending* request."""
 from datetime import date
 
 import pytest
@@ -21,11 +21,12 @@ def chat(engine, *messages, channel="console", user=USER):
 
 
 def test_happy_path_saves_pending_request(engine):
-    replies = chat(engine, "Hola", "Quiero hacer una reserva", "me llamo ana pérez", "15/03", "somos 4",
+    replies = chat(engine, "Hola", "Quiero hacer una reserva", "me llamo ana pérez", "la clásica", "15/03", "somos 4",
                    "+54 9 261 555-0101", "sí")
     assert "a nombre de quién" in replies[1].text
     assert "Ana Pérez" in replies[2].text
-    assert "Reviso: Ana Pérez · lunes 15 de marzo de 2027 · 4 personas · tel. +5492615550101." in replies[5].text
+    assert "Reviso: Ana Pérez · Visita clásica · lunes 15 de marzo de 2027 · 4 personas · tel. +5492615550101." in replies[6].text
+    assert "ARS 48.000 en total" in replies[6].text
 
     done = replies[-1]
     assert done.booking_id is not None
@@ -41,7 +42,7 @@ def test_happy_path_saves_pending_request(engine):
 
 
 def test_flow_state_is_cleared_after_saving(engine):
-    chat(engine, "reservar", "Juan", "10/12", "2", "2615550101", "si")
+    chat(engine, "reservar", "Juan", "1", "10/12", "2", "2615550101", "si")
     # next message is a normal question again, not a booking step
     reply = engine.handle("console", USER, "¿Cuánto cuesta la degustación premium?")
     assert reply.intent == "consulta"
@@ -60,7 +61,7 @@ def test_flow_state_is_cleared_after_saving(engine):
     ],
 )
 def test_invalid_dates_are_rejected_and_asked_again(engine, bad_date, hint):
-    replies = chat(engine, "quiero reservar", "Ana", bad_date)
+    replies = chat(engine, "quiero reservar", "Ana", "1", bad_date)
     assert hint in replies[-1].text
     assert "fecha" in replies[-1].text.lower()
     assert engine.store.get_conversation(_hash(engine), "console").state["step"] == "fecha"
@@ -73,10 +74,10 @@ def _hash(engine):
 
 
 def test_invalid_people_and_phone_are_asked_again(engine):
-    replies = chat(engine, "quiero reservar", "Ana", "15/03", "muchos", "4", "123", "261 555 0101")
-    assert "cantidad de personas" in replies[3].text
-    assert "teléfono no parece válido" in replies[5].text
-    assert "¿La dejo cargada?" in replies[6].text
+    replies = chat(engine, "quiero reservar", "Ana", "1", "15/03", "muchos", "4", "123", "261 555 0101")
+    assert "cantidad de personas" in replies[4].text
+    assert "teléfono no parece válido" in replies[6].text
+    assert "¿La dejo cargada?" in replies[7].text
 
 
 def test_cancel_mid_flow_saves_nothing(engine):
@@ -87,12 +88,12 @@ def test_cancel_mid_flow_saves_nothing(engine):
 
 
 def test_answering_no_at_confirmation_discards(engine):
-    chat(engine, "quiero reservar", "Ana", "15/03", "2", "2615550101", "no")
+    chat(engine, "quiero reservar", "Ana", "1", "15/03", "2", "2615550101", "no")
     assert engine.store.bookings() == []
 
 
 def test_side_question_is_answered_and_flow_resumes(engine):
-    replies = chat(engine, "quiero reservar", "Ana", "¿A qué hora abren los sábados?")
+    replies = chat(engine, "quiero reservar", "Ana", "1", "¿A qué hora abren los sábados?")
     side = replies[-1]
     assert "10:00" in side.text
     assert "horarios.md" in side.text  # still cites its source
@@ -109,7 +110,7 @@ def test_question_at_name_step_is_not_taken_as_a_name(engine):
 
 
 def test_big_group_goes_to_a_person(engine):
-    replies = chat(engine, "quiero reservar", "Ana", "15/03", "20")
+    replies = chat(engine, "quiero reservar", "Ana", "1", "15/03", "20")
     assert replies[-1].handoff
     assert "más de 12 personas" in replies[-1].text
     assert engine.store.bookings() == []

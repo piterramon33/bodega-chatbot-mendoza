@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS booking_requests (
     people      INTEGER NOT NULL,
     phone       TEXT NOT NULL,
     status      TEXT NOT NULL DEFAULT 'pendiente',
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    visit       TEXT                    -- which visit; NULL in requests older than this column
 );
 CREATE TABLE IF NOT EXISTS handoffs (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -79,6 +80,9 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
             c.executescript(SCHEMA)
+            columns = {r["name"] for r in c.execute("PRAGMA table_info(booking_requests)")}
+            if "visit" not in columns:  # database created by an earlier version
+                c.execute("ALTER TABLE booking_requests ADD COLUMN visit TEXT")
 
     @contextmanager
     def _conn(self):
@@ -126,12 +130,14 @@ class Store:
         return [dict(r) for r in rows]
 
     # --- booking requests and handoffs -----------------------------------
-    def add_booking(self, user_hash: str, channel: str, name: str, visit_date: str, people: int, phone: str) -> int:
+    def add_booking(self, user_hash: str, channel: str, name: str, visit_date: str, people: int, phone: str,
+                    visit: str | None = None) -> int:
         with self._conn() as c:
             cur = c.execute(
-                """INSERT INTO booking_requests (user_hash, channel, name, visit_date, people, phone, status, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, 'pendiente', ?)""",
-                (user_hash, channel, name, visit_date, people, phone, now_iso()),
+                """INSERT INTO booking_requests (user_hash, channel, name, visit_date, people, phone, status, created_at,
+                                                visit)
+                   VALUES (?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)""",
+                (user_hash, channel, name, visit_date, people, phone, now_iso(), visit),
             )
             return int(cur.lastrowid)
 

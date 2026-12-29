@@ -76,10 +76,10 @@ def test_first_message_with_people_question_and_availability(engine):
     assert "Ya anoté: 4 personas" in first.text
     assert first.text.endswith(P.BOOKING_FIRST)
 
-    replies = chat(engine, "Ana Pérez", "15/03", "+54 9 261 555-0101")
-    assert "¿Para qué fecha?" in replies[0].text
-    assert replies[1].text == P.ASK["telefono"]  # people already known: not asked again
-    assert "Ana Pérez · lunes 15 de marzo de 2027 · 4 personas" in replies[2].text
+    replies = chat(engine, "Ana Pérez", "la clásica", "15/03", "+54 9 261 555-0101")
+    assert "¿Para qué fecha?" in replies[1].text
+    assert replies[2].text == P.ASK["telefono"]  # people already known: not asked again
+    assert "Ana Pérez · Visita clásica · lunes 15 de marzo de 2027 · 4 personas" in replies[3].text
 
     done = engine.handle("console", USER, "sí")
     assert done.booking_id is not None
@@ -90,15 +90,15 @@ def test_first_message_with_people_question_and_availability(engine):
 def test_date_and_people_given_up_front(engine):
     first = engine.handle("console", USER, "quiero reservar el 15/03 para 2 personas")
     assert "Ya anoté: 2 personas · lunes 15 de marzo de 2027" in first.text
-    replies = chat(engine, "Ana Pérez")
-    assert replies[0].text == P.GOT_NAME.format(name="Ana Pérez") + P.ASK["telefono"]
+    replies = chat(engine, "Ana Pérez", "la clásica")
+    assert replies[1].text == P.ASK["telefono"]
 
 
 def test_bad_date_up_front_is_explained_and_asked_again_later(engine):
     first = engine.handle("console", USER, "quiero reservar para el domingo 6/12")
     assert "domingos no hay visitas" in first.text
     assert "Más adelante te pido otra fecha" in first.text
-    assert "¿Para qué fecha?" in engine.handle("console", USER, "Ana Pérez").text
+    assert "¿Para qué fecha?" in chat(engine, "Ana Pérez", "la clásica")[-1].text
 
 
 def test_big_group_up_front_goes_to_a_person(engine, settings):

@@ -45,24 +45,32 @@ BOOKING_BAD_DATE = "{hint} Más adelante te pido otra fecha. "
 AVAILABILITY = "La disponibilidad no la veo yo: la confirma el equipo cuando revisa tu solicitud."
 ASK = {
     "nombre": "¿A nombre de quién hago la solicitud?",
+    "visita": "¿Qué visita querés? Precios por persona:\n{options}",
     "fecha": "¿Para qué fecha? Por ejemplo: 15/03 o 15 de marzo.",
     "personas": "¿Cuántas personas van a ir?",
     "telefono": "¿A qué teléfono te puede contactar el equipo para confirmar?",
     "confirmar": "¿La dejo cargada? (sí / no)",
 }
 GOT_NAME = "Gracias, {name}. "
+GOT_VISIT = "Anotado: {visit}. "
+OUT_OF_SEASON = "«{visit}» se hace solo {season}. "
 INVALID = {
     "nombre": "No me quedó claro el nombre. Escribime solo nombre y apellido.",
+    "visita": "No me quedó claro cuál. Decime el número o el nombre.",
     "fecha": "No entendí la fecha. Probá con el formato día/mes, por ejemplo 15/03.",
     "fecha_pasada": "Esa fecha ya pasó.",
     "fecha_lejana": "Solo tomo solicitudes para los próximos 12 meses.",
     "fecha_anticipacion": "Las reservas se piden con al menos 48 horas de anticipación.",
     "fecha_domingo": "Los domingos no hay visitas.",
+    "fecha_cerrado": "Ese día la bodega está cerrada por feriado.",
     "personas": "Decime la cantidad de personas con un número, por ejemplo 4.",
     "telefono": "Ese teléfono no parece válido. Escribilo con código de área, por ejemplo 261 555 0101.",
     "confirmar": "Respondeme «sí» para dejarla cargada o «no» para descartarla.",
 }
-SUMMARY = "Reviso: {name} · {date} · {people} · tel. {phone}."
+SUMMARY = "Reviso: {name} · {visit}{date} · {people} · tel. {phone}."
+# minors do not pay the visit, so the total is only right when everyone is an adult
+PRICE_ONE = " Tarifa: ARS {price}."
+PRICE_TOTAL = " Tarifa: ARS {price} por persona, ARS {total} en total si son todos adultos."
 BOOKING_DONE = (
     "¡Listo! Dejé tu solicitud #{id} como PENDIENTE. "
     "Ojo: todavía no es una reserva confirmada. El equipo revisa la disponibilidad y te contacta para confirmarla."

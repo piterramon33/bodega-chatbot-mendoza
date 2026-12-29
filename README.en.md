@@ -26,7 +26,7 @@ saved transcript.
 | If the answer isn't there, **it says so and offers a person** | Two layers: no chunk above `MIN_SCORE` → no LLM call; the LLM replies `NO_SE` → nothing is invented. |
 | **Never invents prices, stock or availability** | Explicit prompt rule; the documents say stock is confirmed at the shop. |
 | **Understands follow-ups** ("¿y el Chardonnay?", "¿y cuánto dura?") | Before retrieval, the LLM rewrites the message using the previous question ("¿Cuánto sale el Chardonnay?"), see [`followup.py`](app/rag/followup.py). The answer is still built from the documents only. |
-| **Bookings**: name, date, party size, phone | A state machine with no LLM ([`booking.py`](app/bot/booking.py)). It validates each field, shows a summary, asks for confirmation and stores a **pending** request. It never confirms a booking. If the first message already gives the party size or the date ("reserva para 4 personas el 15/03"), it keeps them and doesn't ask again; if it also asks something ("¿qué precio tiene?"), it answers that from the docs first. It never promises availability: it says the team confirms it. |
+| **Bookings**: name, visit, date, party size, phone | A state machine with no LLM ([`booking.py`](app/bot/booking.py)). It validates each field, shows a summary, asks for confirmation and stores a **pending** request. It never confirms a booking. The visits, their prices and their season are read from [`docs/`](docs/visitas_y_tarifas.md); it rejects Sundays, the holidays the winery closes on, and the harvest experience outside February to April. If the first message already gives the visit, the party size or the date ("reserva para 4 personas el 15/03"), it keeps them and doesn't ask again; if it also asks something ("¿qué precio tiene?"), it answers that from the docs first. It never promises availability: it says the team confirms it. |
 | **Hands off to a person** | When the user asks, after **2 unresolved answers in a row**, or for groups over 12. The handoff is logged and can alert a staff Telegram chat. |
 | **Privacy** | User IDs are stored in SQLite as an HMAC-SHA256 keyed with a secret, never in clear text. |
 
@@ -172,6 +172,7 @@ They run offline, with no keys and no network, and cover four areas:
 - the booking flow, including every invalid-input case;
 - a first message that already gives the party size, the date and a question, the price summary
   matching each visit's price, and re-indexing after `docs/` changes;
+- choosing the visit by number or name, its season, and closed days (Good Friday included);
 - general price questions list every price: any the model skips is added from the docs;
 - handoff rules, user-ID hashing, and webhook secret and signature checks;
 - follow-ups: which messages count as one, rewriting with the previous question (also chained),
