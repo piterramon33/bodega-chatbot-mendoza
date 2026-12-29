@@ -53,6 +53,19 @@ _SUBJECT = re.compile(
 )
 
 
+# "¿ya confirmaron mi reserva?", not "¿cómo cancelo mi reserva?"
+_MY_BOOKING = re.compile(r"\b(mi|mis|nuestra|nuestras) (reservas?|solicitud(es)?)\b")
+_STATUS = re.compile(
+    r"\b(confirm\w*|rechaz\w*|aprob\w*|estado|como (va|viene|esta|quedo)|noticias?|novedad(es)?|pendientes?|paso con)\b"
+)
+_CONFIRMED = re.compile(r"\b(me|nos|ya) (la )?confirmaron\b")
+
+
+def asks_booking_status(text: str) -> bool:
+    n = normalize(text)
+    return bool(_CONFIRMED.search(n) or (_MY_BOOKING.search(n) and _STATUS.search(n)))
+
+
 def info_question(text: str) -> str:
     """The question inside a booking request, to search the docs with.
 

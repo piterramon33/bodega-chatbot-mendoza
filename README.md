@@ -25,7 +25,8 @@ redibujarla desde la transcripción guardada.
 | Si no está, **lo dice y ofrece una persona** | Dos capas: si ningún fragmento supera `MIN_SCORE` no se llama al LLM; si el LLM responde `NO_SE`, tampoco se inventa nada. |
 | **No inventa precios, stock ni disponibilidad** | Regla explícita en el prompt + los documentos dicen que el stock se confirma en la tienda. |
 | **Entiende seguimientos** («¿y el Chardonnay?», «¿y cuánto dura?») | Antes de buscar, el LLM reescribe la pregunta con la anterior («¿Cuánto sale el Chardonnay?») ([`followup.py`](app/rag/followup.py)). La respuesta se sigue armando solo con los documentos. |
-| **Reservas**: nombre, visita, fecha, personas, teléfono | Máquina de estados sin LLM ([`booking.py`](app/bot/booking.py)): valida cada dato, resume, pide confirmación y guarda una solicitud `pendiente`. Nunca confirma. Las visitas, sus precios y su temporada se leen de [`docs/`](docs/visitas_y_tarifas.md); no toma domingos, feriados con la bodega cerrada ni la vendimia fuera de febrero a abril. Si el primer mensaje ya trae la visita, la cantidad de personas o la fecha («reserva para 4 personas el 15/03»), las anota y no las vuelve a pedir; si además pregunta algo («¿qué precio tiene?»), primero lo responde desde los documentos. La disponibilidad no la promete: avisa que la confirma el equipo. |
+| **Reservas**: nombre, visita, fecha, personas, teléfono | Máquina de estados sin LLM ([`booking.py`](app/bot/booking.py)): valida cada dato, resume, pide confirmación y guarda una solicitud `pendiente`. El bot nunca confirma por su cuenta: lo decide una persona. Las visitas, sus precios y su temporada se leen de [`docs/`](docs/visitas_y_tarifas.md); no toma domingos, feriados con la bodega cerrada ni la vendimia fuera de febrero a abril. Si el primer mensaje ya trae la visita, la cantidad de personas o la fecha («reserva para 4 personas el 15/03»), las anota y no las vuelve a pedir; si además pregunta algo («¿qué precio tiene?»), primero lo responde desde los documentos. La disponibilidad no la promete: avisa que la confirma el equipo. |
+| **El equipo confirma o rechaza** | Con `/confirmar N` o `/rechazar N` desde el chat del equipo ([`admin.py`](app/bot/admin.py)). El cliente lo lee en la próxima respuesta del bot, o si pregunta «¿ya confirmaron mi reserva?». |
 | **Deriva a una persona** | Cuando el usuario lo pide, después de **2 respuestas seguidas sin resolver**, o con grupos de más de 12 personas. Queda registrada y, opcionalmente, avisa a un chat de Telegram del equipo. |
 | Tono **rioplatense y corto** | Prompt + mensajes fijos en [`prompts.py`](app/bot/prompts.py). |
 | **Privacidad** | En SQLite el ID de usuario se guarda como HMAC-SHA256 con una clave secreta, nunca en claro. |
@@ -83,7 +84,8 @@ python scripts\ingest.py
 python scripts\chat.py
 ```
 
-En el simulador: `/reservas` lista las solicitudes pendientes, `/derivaciones` las derivaciones, `/salir` sale.
+En el simulador hacés de cliente y de equipo: `/reservas` lista las solicitudes pendientes, `/confirmar 1` y
+`/rechazar 1` las responden, `/derivaciones` lista las derivaciones y `/salir` sale.
 
 ## Con Google Gemini
 
@@ -161,9 +163,19 @@ Telegram va a mandar cada mensaje a `/webhook/telegram` con el header
 Alternativa con **ngrok** (pide cuenta gratuita): `ngrok http 8000` y usás la URL `https://...ngrok-free.app` igual que arriba.
 La URL del túnel cambia cada vez que lo reiniciás: volvé a correr `set_webhook.py`.
 
-**Avisos de derivación**: poné en `ADMIN_CHAT_ID` el ID de tu chat (escribile al bot y miralo en
-`https://api.telegram.org/bot<TOKEN>/getUpdates`) y cada derivación te llega como mensaje. Sin
-`ADMIN_CHAT_ID`, quedan en el log y en la tabla `handoffs`.
+**Chat del equipo**: poné en `ADMIN_CHAT_ID` el ID de tu chat (escribile al bot y miralo en
+`https://api.telegram.org/bot<TOKEN>/getUpdates`) y cada derivación y cada solicitud de reserva te llega como mensaje. Sin
+`ADMIN_CHAT_ID`, los avisos quedan en el log y nadie puede usar los comandos del equipo:
+
+| Comando | Qué hace |
+|-|-|
+| `/reservas` | Lista las pendientes con nombre y teléfono (`/reservas todas`: también las respondidas) |
+| `/confirmar 3 los esperamos 10:30` | Confirma la #3; el mensaje para el cliente es opcional |
+| `/rechazar 3 ese día no hay lugar` | La rechaza |
+
+Una decisión se puede corregir hasta que el cliente la lee. Si el chat es un grupo, cualquiera de sus
+miembros puede usar los comandos. Con webhook hace falta además `TELEGRAM_WEBHOOK_SECRET`: sin él,
+cualquiera podría simular un mensaje del equipo, así que quedan apagados.
 
 ## WhatsApp Cloud API
 
@@ -206,7 +218,7 @@ o cambiaron `docs/` o el modelo de embeddings, se indexa `docs/` automáticament
 
 ## Datos y privacidad
 
-- Tablas: `conversations`, `messages`, `booking_requests` (`status = 'pendiente'`) y `handoffs`.
+- Tablas: `conversations`, `messages`, `booking_requests` (`pendiente`, `confirmada` o `rechazada`) y `handoffs`.
 - Para entender seguimientos, `conversations` guarda **solo la última pregunta** durante
   `FOLLOWUP_MINUTES` (30 por defecto; `0` la apaga). Nunca guarda ahí las respuestas del bot ni
   los datos de la reserva, y un saludo, una derivación o una reserva la borran.
@@ -234,6 +246,8 @@ Corren sin claves ni red (embedder por hash y selector de frases):
 - [`test_booking_prefill.py`](tests/test_booking_prefill.py): el primer mensaje con personas,
   fecha y una pregunta («reserva para 4, ¿qué precio tiene?»), que el resumen de tarifas coincida
   con el precio de cada visita y que el índice se rearme al editar `docs/`.
+- [`test_admin.py`](tests/test_admin.py): solo el chat del equipo puede confirmar o rechazar, el cliente se
+  entera una sola vez y su ID nunca se guarda.
 - [`test_visits.py`](tests/test_visits.py): la visita se elige por número o nombre, la vendimia solo en
   temporada, y los días que la bodega cierra (también Viernes Santo) se rechazan.
 - [`test_prices.py`](tests/test_prices.py): si piden los precios en general y el modelo se saltea
@@ -290,7 +304,8 @@ tests/
   predecibles, pero no entienden cualquier forma de decirlo.
 - El modo offline es léxico: sirve para tests y demos, no para producción.
 - `/chat` no tiene autenticación; en un despliegue real conviene desactivarlo o protegerlo.
-- No hay panel para que el equipo gestione las solicitudes: están en SQLite.
+- El cliente se entera de la decisión cuando vuelve a escribir. Avisarle antes obligaría a guardar su ID de
+  Telegram o su número de WhatsApp en claro; si es urgente, el equipo tiene su teléfono.
 
 ## Licencia
 

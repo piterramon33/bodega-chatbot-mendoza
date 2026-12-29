@@ -153,3 +153,9 @@ def format_date(d: date) -> str:
 
 def format_people(n: int) -> str:
     return "1 persona" if n == 1 else f"{n} personas"
+
+
+def describe(row: dict) -> str:
+    """A stored request in one line, without personal data."""
+    parts = [row["visit"], format_date(date.fromisoformat(row["visit_date"])), format_people(row["people"])]
+    return " · ".join(p for p in parts if p)

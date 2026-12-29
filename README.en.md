@@ -26,7 +26,8 @@ saved transcript.
 | If the answer isn't there, **it says so and offers a person** | Two layers: no chunk above `MIN_SCORE` → no LLM call; the LLM replies `NO_SE` → nothing is invented. |
 | **Never invents prices, stock or availability** | Explicit prompt rule; the documents say stock is confirmed at the shop. |
 | **Understands follow-ups** ("¿y el Chardonnay?", "¿y cuánto dura?") | Before retrieval, the LLM rewrites the message using the previous question ("¿Cuánto sale el Chardonnay?"), see [`followup.py`](app/rag/followup.py). The answer is still built from the documents only. |
-| **Bookings**: name, visit, date, party size, phone | A state machine with no LLM ([`booking.py`](app/bot/booking.py)). It validates each field, shows a summary, asks for confirmation and stores a **pending** request. It never confirms a booking. The visits, their prices and their season are read from [`docs/`](docs/visitas_y_tarifas.md); it rejects Sundays, the holidays the winery closes on, and the harvest experience outside February to April. If the first message already gives the visit, the party size or the date ("reserva para 4 personas el 15/03"), it keeps them and doesn't ask again; if it also asks something ("¿qué precio tiene?"), it answers that from the docs first. It never promises availability: it says the team confirms it. |
+| **Bookings**: name, visit, date, party size, phone | A state machine with no LLM ([`booking.py`](app/bot/booking.py)). It validates each field, shows a summary, asks for confirmation and stores a **pending** request. The bot never confirms on its own: a person decides. The visits, their prices and their season are read from [`docs/`](docs/visitas_y_tarifas.md); it rejects Sundays, the holidays the winery closes on, and the harvest experience outside February to April. If the first message already gives the visit, the party size or the date ("reserva para 4 personas el 15/03"), it keeps them and doesn't ask again; if it also asks something ("¿qué precio tiene?"), it answers that from the docs first. It never promises availability: it says the team confirms it. |
+| **Staff confirm or reject** | With `/confirmar N` or `/rechazar N` from the staff chat ([`admin.py`](app/bot/admin.py)). The customer reads it in the bot's next reply, or by asking "¿ya confirmaron mi reserva?". |
 | **Hands off to a person** | When the user asks, after **2 unresolved answers in a row**, or for groups over 12. The handoff is logged and can alert a staff Telegram chat. |
 | **Privacy** | User IDs are stored in SQLite as an HMAC-SHA256 keyed with a secret, never in clear text. |
 
@@ -137,7 +138,12 @@ python scripts\set_webhook.py https://<something>.trycloudflare.com
 ```
 
 The webhook rejects requests whose `X-Telegram-Bot-Api-Secret-Token` header does not match (HTTP 401).
-Set `ADMIN_CHAT_ID` to receive every handoff as a Telegram message.
+Set `ADMIN_CHAT_ID` to receive every handoff and booking request as a Telegram message, and to use the
+staff commands from that chat: `/reservas` lists pending requests (`/reservas todas`, all of them),
+`/confirmar 3 los esperamos 10:30` confirms #3 with an optional note for the customer, and `/rechazar 3`
+rejects it. A decision can be corrected until the customer reads it. In a group, any member can use them.
+With the webhook they also need `TELEGRAM_WEBHOOK_SECRET`; without it anyone could forge a staff message,
+so they stay off.
 
 ## WhatsApp Cloud API
 
@@ -172,6 +178,7 @@ They run offline, with no keys and no network, and cover four areas:
 - the booking flow, including every invalid-input case;
 - a first message that already gives the party size, the date and a question, the price summary
   matching each visit's price, and re-indexing after `docs/` changes;
+- staff commands: only the staff chat can use them, the customer is told once, and their ID is never stored;
 - choosing the visit by number or name, its season, and closed days (Good Friday included);
 - general price questions list every price: any the model skips is added from the docs;
 - handoff rules, user-ID hashing, and webhook secret and signature checks;
@@ -192,6 +199,8 @@ They run offline, with no keys and no network, and cover four areas:
   `scripts/search.py` to tune it.
 - Booking requests store a name and phone number in plain text. That is fine for fictional data;
   real data would need encrypted columns and a retention policy.
+- Customers learn the decision the next time they write. Telling them earlier would mean storing their
+  Telegram ID or WhatsApp number in clear text; staff have their phone number for anything urgent.
 - `/chat` is unauthenticated; disable or protect it in a real deployment.
 
 ## License

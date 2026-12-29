@@ -12,6 +12,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from app.bot import admin
 from app.config import get_settings
 from app.services import build_engine, build_notifier, build_telegram, build_whatsapp
 
@@ -34,17 +35,32 @@ def create_app(settings=None, engine=None, telegram=None, whatsapp=None) -> Fast
         wa = whatsapp if whatsapp is not None else build_whatsapp(settings)
         eng = engine or await run_in_threadpool(build_engine, settings, build_notifier(settings, tg))
         app.state.engine, app.state.telegram, app.state.whatsapp = eng, tg, wa
+        if settings.admin_chat_id and tg and not tg.webhook_secret:
+            log.warning("staff commands are off: set TELEGRAM_WEBHOOK_SECRET to use them with the webhook")
         log.info("channels: telegram=%s whatsapp=%s", bool(tg), bool(wa))
         yield
 
     app = FastAPI(title="Bodega Ejemplo Los Andes · chatbot", version="0.1.0", lifespan=lifespan)
 
+    def answer_staff(channel, msg) -> str | None:
+        # without a webhook secret anyone could forge an update from the staff chat
+        if not getattr(channel, "webhook_secret", "") or not admin.from_staff(msg, settings.admin_chat_id):
+            return None
+        return admin.handle(app.state.engine.store, msg.text)
+
     async def process(channel, msg) -> None:
-        reply = await run_in_threadpool(app.state.engine.handle, msg.channel, msg.user_id, msg.text)
+        engine, reply = app.state.engine, None
+        text = await run_in_threadpool(answer_staff, channel, msg)
+        if text is None:
+            reply = await run_in_threadpool(engine.handle, msg.channel, msg.user_id, msg.text)
+            text = reply.text
         try:
-            await channel.send(msg.chat_id, reply.text)
+            await channel.send(msg.chat_id, text)
         except Exception:
             log.exception("could not send the reply on %s", channel.name)
+            return
+        if reply:
+            await run_in_threadpool(engine.delivered, reply)
 
     @app.get("/health")
     def health():
@@ -54,6 +70,7 @@ def create_app(settings=None, engine=None, telegram=None, whatsapp=None) -> Fast
     async def chat(body: ChatIn):
         """Channel-free endpoint for demos and curl tests."""
         reply = await run_in_threadpool(app.state.engine.handle, "api", body.user_id, body.text)
+        await run_in_threadpool(app.state.engine.delivered, reply)
         return {"reply": reply.text, "intent": reply.intent, "handoff": reply.handoff,
                 "booking_id": reply.booking_id, "sources": list(reply.sources)}
 

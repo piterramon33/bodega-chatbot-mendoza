@@ -17,6 +17,7 @@ if __name__ == "__main__":  # the imports below are heavy: minutes on a busy PC
 import httpx  # noqa: E402
 import openai  # noqa: E402
 
+from app.bot import admin  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.services import build_engine, build_notifier, build_telegram  # noqa: E402
 
@@ -80,9 +81,17 @@ def main() -> None:
             offset = update["update_id"] + 1
             for msg in tg.parse(update):
                 t = time.time()
+                if admin.from_staff(msg, s.admin_chat_id) and (text := admin.handle(engine.store, msg.text)):
+                    try:
+                        tg.send_sync(msg.chat_id, text)
+                    except httpx.HTTPError as e:
+                        print("could not send the reply:", str(e).replace(tg.token, "<token>"), flush=True)
+                    print(f"[{time.time() - t:.1f}s] staff command", flush=True)
+                    continue
                 reply = engine.handle(msg.channel, msg.user_id, msg.text)
                 try:
                     tg.send_sync(msg.chat_id, reply.text)
+                    engine.delivered(reply)
                 except httpx.HTTPError as e:
                     print("could not send the reply:", str(e).replace(tg.token, "<token>"), flush=True)
                 rewritten = f" query={reply.query!r}" if reply.query else ""

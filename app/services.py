@@ -31,10 +31,10 @@ def build_whatsapp(settings) -> WhatsAppChannel | None:
 
 
 def build_notifier(settings, telegram: TelegramChannel | None) -> Notifier | None:
-    """Handoff alerts go to ADMIN_CHAT_ID on Telegram when configured; otherwise to the log."""
+    """Handoff and booking alerts go to ADMIN_CHAT_ID on Telegram when configured; otherwise to the log."""
     if telegram and settings.admin_chat_id:
         return lambda text: telegram.send_sync(settings.admin_chat_id, text)
-    return lambda text: log.warning("handoff: %s", text.replace("\n", " | "))
+    return lambda text: log.warning("alert: %s", text.replace("\n", " | "))
 
 
 def build_engine(settings, notifier: Notifier | None = None) -> Engine:

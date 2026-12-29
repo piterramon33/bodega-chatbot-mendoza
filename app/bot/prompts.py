@@ -28,6 +28,34 @@ HANDOFF_BIG_GROUP = (
 )
 ADMIN_ALERT = "🔔 Derivación #{id} ({reason}) · canal {channel} · usuario {user}\nÚltimo mensaje: {text}"
 
+# no name or phone: without ADMIN_CHAT_ID the alerts end up in the log
+BOOKING_ALERT = (
+    "🔔 Solicitud de reserva #{id}: {details}\n"
+    "/reservas muestra los datos. Para responder: /confirmar {id} o /rechazar {id}"
+)
+
+# --- staff commands -------------------------------------------------------
+ADMIN_HELP = (
+    "Para responder: /confirmar N o /rechazar N. Después del número podés sumar un mensaje "
+    "para el cliente, por ejemplo: /confirmar 3 los esperamos 10:30"
+)
+ADMIN_USAGE = "Me falta el número de solicitud. Por ejemplo: /{command} 3. Con /reservas ves las pendientes."
+ADMIN_NONE = "Todavía no hay solicitudes."
+ADMIN_NONE_PENDING = "No hay solicitudes pendientes. Con /reservas todas ves las ya respondidas."
+ADMIN_PENDING = "Solicitudes pendientes ({n}):"
+ADMIN_ALL = "Todas las solicitudes ({n}):"
+ADMIN_MORE = "… y {n} más."
+ADMIN_UNKNOWN = "No existe la solicitud #{id}. Con /reservas ves las pendientes."
+ADMIN_ALREADY_TOLD = (
+    "La solicitud #{id} ya figura como {status} y el cliente ya lo leyó, así que no la cambio. "
+    "Si hay un error, llamalo: tel. {phone}."
+)
+ADMIN_DECIDED = (
+    "Listo, la solicitud #{id} quedó {status}: {name} · {details}.\n"
+    "El cliente lo lee la próxima vez que escriba. Para avisarle ya, llamalo: tel. {phone}."
+)
+ADMIN_NOTE = "\nMensaje para el cliente: «{note}»"
+
 SOURCE_LINE = "📄 Fuente: {sources}"
 TECH_ERROR = (
     "Uy, tuve un problema técnico y no pude responderte. Probá de nuevo en un rato, "
@@ -75,6 +103,17 @@ BOOKING_DONE = (
     "¡Listo! Dejé tu solicitud #{id} como PENDIENTE. "
     "Ojo: todavía no es una reserva confirmada. El equipo revisa la disponibilidad y te contacta para confirmarla."
 )
+# the decision of the team, told the next time the customer writes
+NOTICE = {
+    "confirmada": "✅ El equipo confirmó tu solicitud #{id}: {details}.",
+    "rechazada": "❌ El equipo no pudo confirmar tu solicitud #{id}: {details}.",
+}
+NOTICE_NOTE = " Mensaje del equipo: «{note}»"
+STATUS = {
+    "pendiente": "Tu solicitud #{id} ({details}) sigue PENDIENTE: el equipo todavía no la respondió.",
+    "confirmada": "Tu solicitud #{id} ({details}) está confirmada por el equipo.",
+    "rechazada": "Tu solicitud #{id} ({details}) no se pudo confirmar.",
+}
 BOOKING_DISCARDED = "Ok, la descarté. Si querés empezar de nuevo escribí «reservar»."
 BOOKING_CANCELLED = "Listo, cancelé la solicitud. ¿Te ayudo con otra cosa?"
 RESUME = "\n\nSeguimos con tu reserva: {ask}"

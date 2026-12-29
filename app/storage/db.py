@@ -41,9 +41,11 @@ CREATE TABLE IF NOT EXISTS booking_requests (
     visit_date  TEXT NOT NULL,          -- YYYY-MM-DD
     people      INTEGER NOT NULL,
     phone       TEXT NOT NULL,
-    status      TEXT NOT NULL DEFAULT 'pendiente',
+    status      TEXT NOT NULL DEFAULT 'pendiente',  -- pendiente | confirmada | rechazada
     created_at  TEXT NOT NULL,
-    visit       TEXT                    -- which visit; NULL in requests older than this column
+    visit       TEXT,                   -- which visit; NULL in requests older than this column
+    note        TEXT,                   -- what the staff added to its decision, for the customer
+    notified_at TEXT                    -- when the customer was told the decision
 );
 CREATE TABLE IF NOT EXISTS handoffs (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,8 +83,9 @@ class Store:
         with self._conn() as c:
             c.executescript(SCHEMA)
             columns = {r["name"] for r in c.execute("PRAGMA table_info(booking_requests)")}
-            if "visit" not in columns:  # database created by an earlier version
-                c.execute("ALTER TABLE booking_requests ADD COLUMN visit TEXT")
+            for name in ("visit", "note", "notified_at"):  # database created by an earlier version
+                if name not in columns:
+                    c.execute(f"ALTER TABLE booking_requests ADD COLUMN {name} TEXT")
 
     @contextmanager
     def _conn(self):
@@ -152,6 +155,34 @@ class Store:
     def bookings(self) -> list[dict]:
         with self._conn() as c:
             return [dict(r) for r in c.execute("SELECT * FROM booking_requests ORDER BY id").fetchall()]
+
+    def booking(self, booking_id: int) -> dict | None:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM booking_requests WHERE id = ?", (booking_id,)).fetchone()
+        return dict(row) if row else None
+
+    def user_bookings(self, user_hash: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM booking_requests WHERE user_hash = ? ORDER BY id", (user_hash,))
+            return [dict(r) for r in rows.fetchall()]
+
+    def decide_booking(self, booking_id: int, status: str, note: str = "") -> bool:
+        """Confirm or reject. The staff can correct itself until the customer has been told."""
+        with self._conn() as c:
+            cur = c.execute(
+                "UPDATE booking_requests SET status = ?, note = ? WHERE id = ? AND notified_at IS NULL",
+                (status, note or None, booking_id),
+            )
+            return cur.rowcount == 1
+
+    def untold_decisions(self, user_hash: str) -> list[dict]:
+        return [b for b in self.user_bookings(user_hash) if b["status"] != "pendiente" and not b["notified_at"]]
+
+    def mark_told(self, booking_id: int, status: str) -> None:
+        """Only if the decision is still the one the customer read."""
+        with self._conn() as c:
+            c.execute("UPDATE booking_requests SET notified_at = ? WHERE id = ? AND status = ?",
+                      (now_iso(), booking_id, status))
 
     def handoffs(self) -> list[dict]:
         with self._conn() as c:

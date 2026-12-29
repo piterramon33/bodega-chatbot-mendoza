@@ -5,10 +5,14 @@ Routing order for each message:
   2. explicit request for a person            -> handoff
   3. active booking flow                      -> next booking step
   4. answer to "¿te paso con una persona?"    -> handoff or carry on
-  5. booking intent                           -> start booking flow
-  6. thanks
-  7. anything else                            -> RAG over /docs
+  5. "¿ya confirmaron mi reserva?"            -> status of the user's own requests
+  6. booking intent                           -> start booking flow
+  7. thanks
+  8. anything else                            -> RAG over /docs
      (after MAX_UNRESOLVED answers in a row without an answer -> handoff)
+
+When the staff confirms or rejects a request (see admin.py), the user is told at the top of
+the next reply, whatever it is about: there is no stored chat ID to write to them first.
 
 Short-term memory: the last question searched (already made standalone) is kept in the
 conversation state for FOLLOWUP_MINUTES, so "¿y el Chardonnay?" after a Malbec price is
@@ -42,6 +46,7 @@ class Reply:
     booking_id: int | None = None
     sources: tuple[str, ...] = ()
     query: str = ""  # what was searched, when it differs from the message (a rewritten follow-up)
+    told: tuple[tuple[int, str], ...] = ()  # (booking id, status) of the decisions this reply announces
 
 
 def _utc_now() -> datetime:
@@ -71,15 +76,39 @@ class Engine:
         user_hash = hash_user(self.settings.user_id_secret, channel, user_id)
         conv = self.store.get_conversation(user_hash, channel)
         text = (text or "").strip()
+        decisions = self.store.untold_decisions(user_hash)
         self.store.log(user_hash, channel, "user", text)
         try:
             reply = self._route(conv, text)
         except Exception:  # LLM/embedding API down, timeout...: the user still gets an answer
             log.exception("engine error")
             reply = Reply(P.TECH_ERROR, "error")
+        if decisions:
+            reply.text = "\n\n".join(t for t in [*map(self._notice, decisions), reply.text] if t)
+            reply.told = tuple((b["id"], b["status"]) for b in decisions)
         self.store.save_conversation(conv)
         self.store.log(user_hash, channel, "bot", reply.text, reply.intent)
         return reply
+
+    def delivered(self, reply: Reply) -> None:
+        """Call it once the reply was sent: until then its booking news are repeated, not lost."""
+        for booking_id, status in reply.told:
+            self.store.mark_told(booking_id, status)
+
+    @staticmethod
+    def _notice(b: dict) -> str:
+        note = P.NOTICE_NOTE.format(note=b["note"]) if b["note"] else ""
+        return P.NOTICE[b["status"]].format(id=b["id"], details=booking.describe(b)) + note
+
+    def _booking_status(self, conv: Conversation) -> Reply | None:
+        """The user's latest requests; None when there are none, so the docs answer instead."""
+        rows = self.store.user_bookings(conv.user_hash)
+        if not rows:
+            return None
+        # decisions not told yet are already announced on top of this reply
+        lines = [P.STATUS[b["status"]].format(id=b["id"], details=booking.describe(b))
+                 for b in rows[-3:] if b["status"] == "pendiente" or b["notified_at"]]
+        return Reply("\n".join(lines), "estado_reserva")
 
     def _route(self, conv: Conversation, text: str) -> Reply:
         st = conv.state
@@ -97,6 +126,8 @@ class Engine:
                 return self._handoff(conv, "sin_resolver", text, P.HANDOFF_REQUESTED)
             if intents.is_no(text):
                 return Reply(P.DECLINED_HANDOFF, "rechaza_derivacion")
+        if intents.asks_booking_status(text) and (status := self._booking_status(conv)):
+            return status
         if intents.wants_booking(text):
             return self._start_booking(conv, text)
         if intents.is_thanks(text):
@@ -140,15 +171,17 @@ class Engine:
         hid = self.store.add_handoff(conv.user_hash, conv.channel, reason, text)
         conv.state = {}
         conv.unresolved = 0
+        self._alert(P.ADMIN_ALERT.format(
+            id=hid, reason=reason, channel=conv.channel, user=conv.user_hash[:10], text=text[:300]
+        ))
+        return Reply(message, "derivacion", handoff=True)
+
+    def _alert(self, text: str) -> None:
         if self.notifier:
-            alert = P.ADMIN_ALERT.format(
-                id=hid, reason=reason, channel=conv.channel, user=conv.user_hash[:10], text=text[:300]
-            )
             try:
-                self.notifier(alert)
+                self.notifier(text)
             except Exception:  # an alert failure must never break the user's reply
                 pass
-        return Reply(message, "derivacion", handoff=True)
 
     # --- booking flow ---------------------------------------------------
     def _start_booking(self, conv: Conversation, text: str) -> Reply:
@@ -258,6 +291,7 @@ class Engine:
                     visit=data.get("visit"),
                 )
                 conv.state = {}
+                self._alert(P.BOOKING_ALERT.format(id=bid, details=booking.describe(self.store.booking(bid))))
                 return Reply(P.BOOKING_DONE.format(id=bid), "reserva_pendiente", booking_id=bid)
             if intents.is_no(text):
                 conv.state = {}

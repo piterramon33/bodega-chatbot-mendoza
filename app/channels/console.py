@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import sys
 
+from app.bot import admin
 from app.bot.engine import Engine
 
-HELP = """Comandos: /reservas (solicitudes pendientes) · /derivaciones · /salir
+HELP = """Comandos del equipo: /reservas · /confirmar N · /rechazar N · /derivaciones
+Para cerrar: /salir
 Probá: «¿Cuánto sale el Malbec Reserva?», «quiero reservar», «quiero hablar con una persona»."""
 
 
@@ -16,7 +18,9 @@ def run(engine: Engine, user_id: str = "console-demo") -> None:
         except (AttributeError, ValueError):
             pass
     print("🍷 Bodega Ejemplo Los Andes · simulador de chat\n" + HELP + "\n")
-    print("Bot:", engine.handle("console", user_id, "/start").text, "\n")
+    welcome = engine.handle("console", user_id, "/start")
+    print("Bot:", welcome.text, "\n")
+    engine.delivered(welcome)
     while True:
         try:
             text = input("Vos: ").strip()
@@ -25,9 +29,8 @@ def run(engine: Engine, user_id: str = "console-demo") -> None:
             break
         if text in {"/salir", "/exit", "/quit"}:
             break
-        if text == "/reservas":
-            for b in engine.store.bookings():
-                print(f"  #{b['id']} {b['visit_date']} · {b['visit'] or 'sin visita'} · {b['people']} pers. · {b['name']} · {b['status']}")
+        if staff := admin.handle(engine.store, text):  # here you play both the customer and the staff
+            print(f"[equipo] {staff}\n")
             continue
         if text == "/derivaciones":
             for h in engine.store.handoffs():
@@ -36,3 +39,4 @@ def run(engine: Engine, user_id: str = "console-demo") -> None:
         reply = engine.handle("console", user_id, text)
         tag = "  [→ derivado a una persona]" if reply.handoff else ""
         print(f"Bot: {reply.text}{tag}\n")
+        engine.delivered(reply)
