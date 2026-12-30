@@ -61,6 +61,7 @@ class Settings:
     # Storage and privacy
     db_path: Path = ROOT / "data" / "bodega.db"
     user_id_secret: str = "dev-only-change-me"
+    data_key: str = ""  # encrypts names, phones and messages in SQLite; empty = plain text
 
     # Channels
     chat_api_key: str = ""  # POST /chat asks for it in X-API-Key; without one the endpoint is off
@@ -102,6 +103,7 @@ class Settings:
             followup_minutes=int(_env("FOLLOWUP_MINUTES", str(cls.followup_minutes))),
             db_path=Path(_env("DB_PATH", str(cls.db_path))),
             user_id_secret=_env("USER_ID_SECRET", cls.user_id_secret),
+            data_key=_env("DATA_KEY"),
             chat_api_key=_env("CHAT_API_KEY"),
             telegram_bot_token=_env("TELEGRAM_BOT_TOKEN"),
             telegram_webhook_secret=_env("TELEGRAM_WEBHOOK_SECRET"),

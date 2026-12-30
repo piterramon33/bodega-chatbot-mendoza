@@ -40,7 +40,10 @@ def build_notifier(settings, telegram: TelegramChannel | None) -> Notifier | Non
 def build_engine(settings, notifier: Notifier | None = None) -> Engine:
     if settings.user_id_secret == "dev-only-change-me":
         log.warning("USER_ID_SECRET is the default value; set your own in .env")
+    if not settings.data_key:
+        log.warning("DATA_KEY is not set: names, phones and messages are stored in plain text")
+    store = Store(settings.db_path, key=settings.data_key)  # first: a bad key stops here, before the slow part
     rag = Rag(settings)
     chunks = rag.ensure_index()
     log.info("index ready: %d chunks (%s)", chunks, rag.embedder.name)
-    return Engine(settings, rag, Store(settings.db_path), notifier=notifier)
+    return Engine(settings, rag, store, notifier=notifier)

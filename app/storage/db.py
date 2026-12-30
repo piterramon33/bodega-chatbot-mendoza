@@ -3,6 +3,9 @@
 User IDs are never stored: every row carries an HMAC-SHA256 of "channel:user_id"
 keyed with USER_ID_SECRET. A plain SHA-256 of a Telegram ID or phone number could be
 reversed by hashing every possible ID; with a secret key it cannot.
+
+With DATA_KEY set, everything a person wrote is encrypted too: names, phones, messages,
+conversation state, handoffs and staff notes (see sealing.py). Callers always get plain text.
 """
 from __future__ import annotations
 
@@ -14,6 +17,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .sealing import UNREADABLE, Sealer
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -77,7 +82,8 @@ class Conversation:
 
 
 class Store:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, key: str = ""):
+        self._sealer = Sealer(key)
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
@@ -98,13 +104,23 @@ class Store:
         finally:
             conn.close()
 
+    def _opened(self, row: sqlite3.Row, *columns: str) -> dict:
+        d = dict(row)
+        d.update({c: self._sealer.open(d[c]) for c in columns})
+        return d
+
+    def _booking_row(self, row: sqlite3.Row) -> dict:
+        return self._opened(row, "name", "phone", "note")
+
     # --- conversations --------------------------------------------------
     def get_conversation(self, user_hash: str, channel: str) -> Conversation:
         with self._conn() as c:
             row = c.execute("SELECT * FROM conversations WHERE user_hash = ?", (user_hash,)).fetchone()
         if row is None:
             return Conversation(user_hash, channel)
-        return Conversation(user_hash, row["channel"], json.loads(row["state_json"]), row["unresolved"])
+        state = self._sealer.open(row["state_json"])
+        # without the right key the conversation starts again
+        return Conversation(user_hash, row["channel"], {} if state == UNREADABLE else json.loads(state), row["unresolved"])
 
     def save_conversation(self, conv: Conversation) -> None:
         ts = now_iso()
@@ -116,7 +132,8 @@ class Store:
                      state_json = excluded.state_json,
                      unresolved = excluded.unresolved,
                      updated_at = excluded.updated_at""",
-                (conv.user_hash, conv.channel, json.dumps(conv.state, ensure_ascii=False), conv.unresolved, ts, ts),
+                (conv.user_hash, conv.channel, self._sealer.seal(json.dumps(conv.state, ensure_ascii=False)),
+                 conv.unresolved, ts, ts),
             )
 
     # --- messages -------------------------------------------------------
@@ -124,13 +141,13 @@ class Store:
         with self._conn() as c:
             c.execute(
                 "INSERT INTO messages (user_hash, channel, role, text, intent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (user_hash, channel, role, text, intent, now_iso()),
+                (user_hash, channel, role, self._sealer.seal(text), intent, now_iso()),
             )
 
     def messages(self, user_hash: str) -> list[dict]:
         with self._conn() as c:
             rows = c.execute("SELECT * FROM messages WHERE user_hash = ? ORDER BY id", (user_hash,)).fetchall()
-        return [dict(r) for r in rows]
+        return [self._opened(r, "text") for r in rows]
 
     # --- booking requests and handoffs -----------------------------------
     def add_booking(self, user_hash: str, channel: str, name: str, visit_date: str, people: int, phone: str,
@@ -140,7 +157,8 @@ class Store:
                 """INSERT INTO booking_requests (user_hash, channel, name, visit_date, people, phone, status, created_at,
                                                 visit)
                    VALUES (?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)""",
-                (user_hash, channel, name, visit_date, people, phone, now_iso(), visit),
+                (user_hash, channel, self._sealer.seal(name), visit_date, people, self._sealer.seal(phone), now_iso(),
+                 visit),
             )
             return int(cur.lastrowid)
 
@@ -148,30 +166,30 @@ class Store:
         with self._conn() as c:
             cur = c.execute(
                 "INSERT INTO handoffs (user_hash, channel, reason, last_message, created_at) VALUES (?, ?, ?, ?, ?)",
-                (user_hash, channel, reason, last_message, now_iso()),
+                (user_hash, channel, reason, self._sealer.seal(last_message), now_iso()),
             )
             return int(cur.lastrowid)
 
     def bookings(self) -> list[dict]:
         with self._conn() as c:
-            return [dict(r) for r in c.execute("SELECT * FROM booking_requests ORDER BY id").fetchall()]
+            return [self._booking_row(r) for r in c.execute("SELECT * FROM booking_requests ORDER BY id").fetchall()]
 
     def booking(self, booking_id: int) -> dict | None:
         with self._conn() as c:
             row = c.execute("SELECT * FROM booking_requests WHERE id = ?", (booking_id,)).fetchone()
-        return dict(row) if row else None
+        return self._booking_row(row) if row else None
 
     def user_bookings(self, user_hash: str) -> list[dict]:
         with self._conn() as c:
             rows = c.execute("SELECT * FROM booking_requests WHERE user_hash = ? ORDER BY id", (user_hash,))
-            return [dict(r) for r in rows.fetchall()]
+            return [self._booking_row(r) for r in rows.fetchall()]
 
     def decide_booking(self, booking_id: int, status: str, note: str = "") -> bool:
         """Confirm or reject. The staff can correct itself until the customer has been told."""
         with self._conn() as c:
             cur = c.execute(
                 "UPDATE booking_requests SET status = ?, note = ? WHERE id = ? AND notified_at IS NULL",
-                (status, note or None, booking_id),
+                (status, self._sealer.seal(note or None), booking_id),
             )
             return cur.rowcount == 1
 
@@ -186,4 +204,4 @@ class Store:
 
     def handoffs(self) -> list[dict]:
         with self._conn() as c:
-            return [dict(r) for r in c.execute("SELECT * FROM handoffs ORDER BY id").fetchall()]
+            return [self._opened(r, "last_message") for r in c.execute("SELECT * FROM handoffs ORDER BY id").fetchall()]

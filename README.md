@@ -29,7 +29,7 @@ redibujarla desde la transcripción guardada.
 | **El equipo confirma o rechaza** | Con `/confirmar N` o `/rechazar N` desde el chat del equipo ([`admin.py`](app/bot/admin.py)). El cliente lo lee en la próxima respuesta del bot, o si pregunta «¿ya confirmaron mi reserva?». |
 | **Deriva a una persona** | Cuando el usuario lo pide, después de **2 respuestas seguidas sin resolver**, o con grupos de más de 12 personas. Queda registrada y, opcionalmente, avisa a un chat de Telegram del equipo. |
 | Tono **rioplatense y corto** | Prompt + mensajes fijos en [`prompts.py`](app/bot/prompts.py). |
-| **Privacidad** | En SQLite el ID de usuario se guarda como HMAC-SHA256 con una clave secreta, nunca en claro. |
+| **Privacidad** | En SQLite el ID de usuario se guarda como HMAC-SHA256 con una clave secreta, nunca en claro. Con `DATA_KEY`, también se cifra todo lo que escribe la persona. |
 
 ## Arquitectura
 
@@ -231,9 +231,19 @@ Invoke-RestMethod http://localhost:8000/chat -Method Post -Headers @{"X-API-Key"
 - El ID de Telegram o el número de WhatsApp se guarda como `HMAC-SHA256(USER_ID_SECRET, "canal:id")`.
   Un SHA-256 simple se podría revertir probando todos los IDs posibles; con la clave secreta, no.
   Cambiá `USER_ID_SECRET` en `.env`.
-- **Límite de la demo**: para registrar una solicitud de reserva hay que guardar nombre y teléfono
-  en texto plano, y los mensajes del chat también se guardan. Está pensado para datos ficticios;
-  con datos reales habría que cifrar esas columnas y definir un plazo de borrado.
+- **Cifrado**: con una clave en `DATA_KEY` se cifra (Fernet) todo lo que escribe la persona: nombre y teléfono
+  de la reserva, mensajes, conversación en curso, derivaciones y notas del equipo
+  ([`sealing.py`](app/storage/sealing.py)). Creá la clave y copiala en `.env`:
+
+  ```powershell
+  python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+  ```
+
+  - Sin clave se guarda en texto plano y el bot lo avisa al arrancar.
+  - Si perdés la clave, esos datos no se recuperan. Lo guardado antes de ponerla sigue en texto plano.
+  - Protege si se filtra la base o un backup, no si alguien accede a la PC, donde también está `.env`.
+  - Fecha, visita y cantidad de personas quedan sin cifrar.
+- **Límite de la demo**: no hay plazo de borrado; con datos reales habría que definirlo.
 
 ## Tests
 

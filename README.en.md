@@ -29,7 +29,7 @@ saved transcript.
 | **Bookings**: name, visit, date, party size, phone | A state machine with no LLM ([`booking.py`](app/bot/booking.py)). It validates each field, shows a summary, asks for confirmation and stores a **pending** request. The bot never confirms on its own: a person decides. The visits, their prices and their season are read from [`docs/`](docs/visitas_y_tarifas.md); it rejects Sundays, the holidays the winery closes on, and the harvest experience outside February to April. If the first message already gives the visit, the party size or the date ("reserva para 4 personas el 15/03"), it keeps them and doesn't ask again; if it also asks something ("¿qué precio tiene?"), it answers that from the docs first. It never promises availability: it says the team confirms it. |
 | **Staff confirm or reject** | With `/confirmar N` or `/rechazar N` from the staff chat ([`admin.py`](app/bot/admin.py)). The customer reads it in the bot's next reply, or by asking "¿ya confirmaron mi reserva?". |
 | **Hands off to a person** | When the user asks, after **2 unresolved answers in a row**, or for groups over 12. The handoff is logged and can alert a staff Telegram chat. |
-| **Privacy** | User IDs are stored in SQLite as an HMAC-SHA256 keyed with a secret, never in clear text. |
+| **Privacy** | User IDs are stored in SQLite as an HMAC-SHA256 keyed with a secret, never in clear text. With `DATA_KEY` set, everything the person writes is encrypted too. |
 
 ## Architecture
 
@@ -197,8 +197,10 @@ They run offline, with no keys and no network, and cover four areas:
 - `MIN_SCORE` depends on the embedding model. It was measured at `0.54` for `gemini-embedding-2`;
   the default `0.30` for `text-embedding-3-small` **has not been calibrated**. Use
   `scripts/search.py` to tune it.
-- Booking requests store a name and phone number in plain text. That is fine for fictional data;
-  real data would need encrypted columns and a retention policy.
+- Names, phone numbers and messages are encrypted in SQLite (Fernet) only when `DATA_KEY` is set; see
+  `.env.example` for the command that creates one. Without it they are stored in plain text, and rows written
+  before the key stay that way. It protects a leaked database or backup, not a machine where `.env` can be
+  read. Visit, date and group size are not encrypted, and there is no retention policy.
 - Customers learn the decision the next time they write. Telling them earlier would mean storing their
   Telegram ID or WhatsApp number in clear text; staff have their phone number for anything urgent.
 - `POST /chat` is off unless `CHAT_API_KEY` is set, and then requires it in the `X-API-Key` header. It is a
