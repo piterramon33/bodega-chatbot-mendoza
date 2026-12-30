@@ -192,8 +192,9 @@ def test_chat_endpoint_and_whatsapp_never_run_commands(settings, engine):
     wa = FakeWhatsApp()
     body = json.dumps(wa_payload("/confirmar 1", phone=STAFF)).encode()
     signature = "sha256=" + hmac.new(b"appsecret", body, hashlib.sha256).hexdigest()
-    with client_for(settings.with_(admin_chat_id=STAFF), engine, FakeTelegram(), wa) as client:
-        client.post("/chat", json={"user_id": STAFF, "text": "/confirmar 1"})
+    with client_for(settings.with_(admin_chat_id=STAFF, chat_api_key="k"), engine, FakeTelegram(), wa) as client:
+        r = client.post("/chat", json={"user_id": STAFF, "text": "/confirmar 1"}, headers={"X-API-Key": "k"})
+        assert r.status_code == 200
         client.post("/webhook/whatsapp", content=body, headers={"X-Hub-Signature-256": signature})
     assert len(wa.sent) == 1 and status(engine) == "pendiente"
 

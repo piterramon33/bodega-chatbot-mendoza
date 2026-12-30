@@ -201,7 +201,8 @@ They run offline, with no keys and no network, and cover four areas:
   real data would need encrypted columns and a retention policy.
 - Customers learn the decision the next time they write. Telling them earlier would mean storing their
   Telegram ID or WhatsApp number in clear text; staff have their phone number for anything urgent.
-- `/chat` is unauthenticated; disable or protect it in a real deployment.
+- `POST /chat` is off unless `CHAT_API_KEY` is set, and then requires it in the `X-API-Key` header. It is a
+  single shared key, with no rate limit.
 
 ## License
 

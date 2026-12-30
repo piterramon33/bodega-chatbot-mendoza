@@ -212,9 +212,15 @@ o cambiaron `docs/` o el modelo de embeddings, se indexa `docs/` automáticament
 | Método | Ruta | Para qué |
 |-|-|-|
 | GET | `/health` | Estado y canales configurados |
-| POST | `/chat` | `{"user_id": "...", "text": "..."}` → respuesta JSON, sin canal (demo / curl) |
+| POST | `/chat` | `{"user_id": "...", "text": "..."}` → respuesta JSON, sin canal. Pide la clave `CHAT_API_KEY` en el header `X-API-Key`; sin clave en `.env`, está apagado (404) |
 | POST | `/webhook/telegram` | Updates de Telegram (verifica el secret token) |
 | GET/POST | `/webhook/whatsapp` | Verificación y mensajes de WhatsApp (verifica la firma) |
+
+Para probar `/chat`, poné una clave en `CHAT_API_KEY`, levantá la API y mandale un mensaje:
+
+```powershell
+Invoke-RestMethod http://localhost:8000/chat -Method Post -Headers @{"X-API-Key"="tu-clave"} -ContentType "application/json" -Body '{"user_id": "demo", "text": "hola"}'
+```
 
 ## Datos y privacidad
 
@@ -303,7 +309,7 @@ tests/
 - Las intenciones (reservar, hablar con una persona, sí/no) se detectan con reglas: son
   predecibles, pero no entienden cualquier forma de decirlo.
 - El modo offline es léxico: sirve para tests y demos, no para producción.
-- `/chat` no tiene autenticación; en un despliegue real conviene desactivarlo o protegerlo.
+- `/chat` usa una sola clave compartida y no limita la cantidad de pedidos.
 - El cliente se entera de la decisión cuando vuelve a escribir. Avisarle antes obligaría a guardar su ID de
   Telegram o su número de WhatsApp en claro; si es urgente, el equipo tiene su teléfono.
 

@@ -63,6 +63,7 @@ class Settings:
     user_id_secret: str = "dev-only-change-me"
 
     # Channels
+    chat_api_key: str = ""  # POST /chat asks for it in X-API-Key; without one the endpoint is off
     telegram_bot_token: str = ""
     telegram_webhook_secret: str = ""
     admin_chat_id: str = ""  # optional Telegram chat that gets handoff alerts
@@ -101,6 +102,7 @@ class Settings:
             followup_minutes=int(_env("FOLLOWUP_MINUTES", str(cls.followup_minutes))),
             db_path=Path(_env("DB_PATH", str(cls.db_path))),
             user_id_secret=_env("USER_ID_SECRET", cls.user_id_secret),
+            chat_api_key=_env("CHAT_API_KEY"),
             telegram_bot_token=_env("TELEGRAM_BOT_TOKEN"),
             telegram_webhook_secret=_env("TELEGRAM_WEBHOOK_SECRET"),
             admin_chat_id=_env("ADMIN_CHAT_ID"),

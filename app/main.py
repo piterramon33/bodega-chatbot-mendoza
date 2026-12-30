@@ -4,10 +4,11 @@ Run:  uvicorn app.main:app --reload
 """
 from __future__ import annotations
 
+import hmac
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -66,7 +67,15 @@ def create_app(settings=None, engine=None, telegram=None, whatsapp=None) -> Fast
     def health():
         return {"status": "ok", "telegram": bool(app.state.telegram), "whatsapp": bool(app.state.whatsapp)}
 
-    @app.post("/chat")
+    def check_chat_key(request: Request) -> None:
+        """/chat spends LLM credit and lets the caller pick the user_id: never open by default."""
+        if not settings.chat_api_key:
+            raise HTTPException(404, "/chat is off: set CHAT_API_KEY to use it")
+        # bytes: compare_digest rejects non-ASCII strings
+        if not hmac.compare_digest(request.headers.get("X-API-Key", "").encode(), settings.chat_api_key.encode()):
+            raise HTTPException(401, "bad or missing X-API-Key")
+
+    @app.post("/chat", dependencies=[Depends(check_chat_key)])
     async def chat(body: ChatIn):
         """Channel-free endpoint for demos and curl tests."""
         reply = await run_in_threadpool(app.state.engine.handle, "api", body.user_id, body.text)

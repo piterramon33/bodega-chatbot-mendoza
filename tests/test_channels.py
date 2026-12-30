@@ -10,8 +10,12 @@ from app.bot.engine import Engine
 from app.channels.telegram import TelegramChannel
 from app.channels.whatsapp import WhatsAppChannel
 from app.main import create_app
-from app.storage.db import Store
+from app.storage.db import Store, hash_user
 from tests.conftest import TODAY
+
+
+CHAT_KEY = "clave-de-prueba"
+CHAT_HEADERS = {"X-API-Key": CHAT_KEY}
 
 
 class FakeTelegram(TelegramChannel):
@@ -53,6 +57,7 @@ def channels():
 @pytest.fixture
 def client(settings, rag, channels):
     tg, wa = channels
+    settings = settings.with_(chat_api_key=CHAT_KEY)
     engine = Engine(settings, rag, Store(settings.db_path), today=lambda: TODAY)
     with TestClient(create_app(settings, engine=engine, telegram=tg, whatsapp=wa)) as c:
         yield c
@@ -132,15 +137,28 @@ def test_whatsapp_status_updates_are_ignored():
 
 def test_chat_endpoint_and_health(client):
     assert client.get("/health").json()["status"] == "ok"
-    r = client.post("/chat", json={"user_id": "demo", "text": "quiero hablar con una persona"}).json()
+    r = client.post("/chat", json={"user_id": "demo", "text": "quiero hablar con una persona"}, headers=CHAT_HEADERS).json()
     assert r["handoff"] is True and r["intent"] == "derivacion"
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-API-Key": ""}, {"X-API-Key": "otra"}, {"X-API-Key": "ñ".encode()}])
+def test_chat_rejects_a_missing_or_wrong_key(client, settings, headers):
+    r = client.post("/chat", json={"user_id": "x", "text": "hola"}, headers=headers)
+    assert r.status_code == 401 and CHAT_KEY not in r.text
+    assert Store(settings.db_path).messages(hash_user(settings.user_id_secret, "api", "x")) == []
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-API-Key": ""}, CHAT_HEADERS])
+def test_chat_is_off_without_a_configured_key(settings, rag, channels, headers):
+    engine = Engine(settings, rag, Store(settings.db_path))
+    with TestClient(create_app(settings, engine=engine, telegram=channels[0], whatsapp=channels[1])) as c:
+        assert c.post("/chat", json={"user_id": "x", "text": "hola"}, headers=headers).status_code == 404
+        assert c.get("/health").status_code == 200
 
 
 def test_same_user_on_two_channels_gets_two_conversations(client, settings):
     """Telegram user 42 and API user 42 hash to different identities: no state leaks across."""
-    from app.storage.db import hash_user
-
-    client.post("/chat", json={"user_id": "42", "text": "quiero reservar"})
+    client.post("/chat", json={"user_id": "42", "text": "quiero reservar"}, headers=CHAT_HEADERS)
     store = Store(settings.db_path)
     api = store.get_conversation(hash_user(settings.user_id_secret, "api", "42"), "api")
     tg = store.get_conversation(hash_user(settings.user_id_secret, "telegram", "42"), "telegram")
